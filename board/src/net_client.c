@@ -28,8 +28,16 @@
 #define SEND_FAILS_TO_REBOOT    2       // failed or slow sends in a row
 #define LINK_DOWN_POLLS         2       // radio says "not joined" this many polls
 
+// Offline recovery. On hardware the board sometimes cannot rejoin after a
+// drop (joins keep failing with "bad password" or "AP not found" even though
+// the AP is up), while a reboot rejoins at once. So if we stay offline this
+// long, reboot; main.c keeps the gyro bias, so this costs about 2 s. If the
+// server is really off, the board just reboots every OFFLINE_REBOOT_MS.
+#define OFFLINE_REBOOT_MS       15000
+
 static bool joining = false;
 static bool connected = false;
+static absolute_time_t offline_since;
 static absolute_time_t join_started;
 static absolute_time_t next_poll;
 static absolute_time_t join_retry_at;
@@ -78,9 +86,21 @@ static void start_join(void) {
     join_started = get_absolute_time();
 }
 
+static void reboot_now(const char *reason) {
+    printf("[net] %s; rebooting\n", reason);
+    sleep_ms(50);                       // let the message out
+    watchdog_reboot(0, 0, 0);
+    while (true) tight_loop_contents();
+}
+
+static void go_offline(void) {
+    connected = false;
+    offline_since = get_absolute_time();
+}
+
 // The radio reports a clean link loss: drop the association and rejoin.
 static void force_rejoin(const char *reason) {
-    connected = false;
+    go_offline();
     joining = false;
     send_fails_in_row = 0;
     link_down_polls = 0;
@@ -108,6 +128,7 @@ int net_client_init(void) {
 
     next_poll = get_absolute_time();
     join_retry_at = get_absolute_time();
+    offline_since = get_absolute_time();
     start_join();
     return 0;
 }
@@ -119,10 +140,11 @@ void net_client_poll(void) {
     next_poll = make_timeout_time_ms(POLL_INTERVAL_MS);
 
     if (reboot_requested) {
-        printf("[net] wireless chip stalled (sends failing or slow); rebooting\n");
-        sleep_ms(50);                       // let the message out
-        watchdog_reboot(0, 0, 0);
-        while (true) tight_loop_contents();
+        reboot_now("wireless chip stalled (sends failing or slow)");
+    }
+    if (!connected && absolute_time_diff_us(offline_since, get_absolute_time())
+                      > (int64_t)OFFLINE_REBOOT_MS * 1000) {
+        reboot_now("offline for 15 s");
     }
 
     cyw43_arch_lwip_begin();
@@ -154,7 +176,7 @@ void net_client_poll(void) {
     }
 
     if (connected) {
-        connected = false;
+        go_offline();
         printf("[net] link lost (%s)\n", link_status_name(status));
         start_join();
         return;
@@ -170,6 +192,8 @@ void net_client_poll(void) {
                    timed_out ? "timed out" : "failed", link_status_name(status),
                    JOIN_RETRY_MS);
             joining = false;
+            // Clear the failed attempt before the next one.
+            cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
             join_retry_at = make_timeout_time_ms(JOIN_RETRY_MS);
         }
     } else if (absolute_time_diff_us(get_absolute_time(), join_retry_at) <= 0) {
