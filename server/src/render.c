@@ -364,6 +364,57 @@ static int rider_x(void) {
     return CX + (int)(fix2float15(f.game.skier_x) * HW_BOT);
 }
 
+// Carve line: where the board has been over the last metre or so. The rider
+// stands at z = 0 near the bottom of the screen, so the groove runs from the
+// board towards the camera (z < 0) and off the bottom edge.
+#define CARVE_N 40
+static float carve_d[CARVE_N], carve_x[CARVE_N];
+static int   carve_n;
+
+static void carve_reset(void) { carve_n = 0; }
+
+static void carve_update(void) {
+    if (f.game.state != GS_RUN) { carve_n = 0; return; }
+    float d = fix2float15(f.game.dist), x = fix2float15(f.game.skier_x);
+    if (carve_n > 0 && d < carve_d[0] - 0.5f) carve_n = 0;           // new run
+    if (carve_n > 0 && d - carve_d[0] < 0.04f && fabsf(x - carve_x[0]) < 0.002f) return;
+    memmove(&carve_d[1], &carve_d[0], sizeof carve_d[0] * (CARVE_N - 1));
+    memmove(&carve_x[1], &carve_x[0], sizeof carve_x[0] * (CARVE_N - 1));
+    carve_d[0] = d; carve_x[0] = x;
+    if (carve_n < CARVE_N) carve_n++;
+}
+
+// screen point for a spot on the slope just behind the rider (z <= 0)
+static void slope_point(float x, float z, float *sx, float *sy) {
+    float sc = 1.0f / (z / 5.0f + 1.0f);
+    *sy = HORIZON + (GROUND_Y - HORIZON) * sc;
+    *sx = CX + x * (HW_TOP + (HW_BOT - HW_TOP) * sc);
+}
+
+static void draw_carve(void) {
+    if (carve_n < 2) return;
+    float d0 = carve_d[0];
+    float px, py;
+    slope_point(carve_x[0], 0, &px, &py);
+    for (int i = 1; i < carve_n; i++) {
+        float back = d0 - carve_d[i];
+        if (back > 1.2f) break;
+        float qx, qy;
+        slope_point(carve_x[i], -back, &qx, &qy);
+        thick(px, py, qx, qy, 5, LIGHT_BLUE);
+        px = qx; py = qy;
+        if (py > SCR_H) break;
+    }
+}
+
+static void ellipse(int cx, int cy, int rx, int ry, char c) {
+    for (int dy = -ry; dy <= ry; dy++) {
+        float t = 1.0f - (float)(dy * dy) / (float)(ry * ry);
+        int dx = (int)(rx * sqrtf(t > 0 ? t : 0));
+        hspan(cy + dy, cx - dx, cx + dx, c);
+    }
+}
+
 static void draw_rider(int bx, float lean, float heading_deg, bool spray, uint32_t frame) {
     // lean: -1 (heel edge) .. +1 (toe edge). The body tips into the turn.
     // heading: board direction (0 = pointing down the hill, away from the
@@ -374,6 +425,10 @@ static void draw_rider(int bx, float lean, float heading_deg, bool spray, uint32
     float by = GROUND_Y;
     float hr = heading_deg * 0.0174533f;
     float ux = sinf(hr), uy = -cosf(hr) * 0.40f;     // board direction on screen
+
+    // groove in the snow, then a soft shadow, both under the board
+    if (f.game.state == GS_RUN) draw_carve();
+    ellipse(bx + 12, (int)by + 6, (int)(fabsf(ux) * 58.0f) + 22, 8, LIGHT_BLUE);
 
     // snow spray thrown off the edge in hard, fast turns
     if (spray) {
@@ -701,10 +756,17 @@ static void render_one_frame(uint32_t frame) {
     int x = rider_x();
     int head = (int)lroundf(fix2float15(g->heading) / 3.0f);
     float head_q = (float)head * 3.0f;
-    bool spray = g->state == GS_RUN && fabsf(lean_f) > 0.45f && fix2float15(g->speed) > 4.0f;
+    float skid = fabsf(sinf((fix2float15(g->heading) - fix2float15(g->course)) * 0.0174533f));
+    bool spray = g->state == GS_RUN && fix2float15(g->speed) > 4.0f &&
+                 (fabsf(lean_f) > 0.45f || skid > 0.25f);    // hard carve or a skid
+    carve_update();
+    int carve_key = (int)(fix2float15(g->dist) * 25.0f) + (int)(fix2float15(g->skier_x) * 400.0f);
+    static int last_carve_key = 0;
     bool new_screen = (int)g->state != last_state;
     bool rider_moved = new_screen || x != last_x || lean != last_lean ||
-                       head != last_head || spray || last_spray;
+                       head != last_head || spray || last_spray ||
+                       (g->state == GS_RUN && carve_key != last_carve_key);
+    last_carve_key = carve_key;
 
     n_dirty = 0;
     measure_objects();
@@ -720,7 +782,7 @@ static void render_one_frame(uint32_t frame) {
     if (new_screen) {
         box_t all = { 0, (short)(HORIZON + 1), (short)(SCR_W - 1), (short)(SCR_H - 1) };
         add_dirty(&all);
-        if (g->state == GS_RUN) trail_reset();
+        if (g->state == GS_RUN) { trail_reset(); carve_reset(); }
         last_state = (int)g->state;
     } else {
         diff_objects();

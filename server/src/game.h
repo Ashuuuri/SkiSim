@@ -55,6 +55,8 @@ typedef struct {
                             // +90 = across the slope to the right, -90 = to the left
     fix15    edge;          // edge angle input -1 (heel side) .. +1 (toe side)
     fix15    dist;          // metres travelled down the fall line this run (trail map)
+    fix15    course;        // direction of travel in degrees (same axes as heading); lags the
+                            // heading when the board skids instead of carving
     int32_t  score;
     int32_t  best;
     uint16_t gates_passed;

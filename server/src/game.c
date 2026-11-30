@@ -39,6 +39,9 @@
 #define HEADING_START    (-int2fix15(90))     // at rest, board across the slope (nose left)
 #define HEADING_MAX      int2fix15(110)       // a little past across = brake uphill
 #define RAD2DEG          float2fix15(57.2958f)
+#define GRIP_FLAT        float2fix15(1.5f)    // 1/s: how fast travel follows the nose on a flat board (skid)
+#define GRIP_EDGE        float2fix15(9.0f)    // extra 1/s on a full edge (clean carve)
+#define SKID_DRAG        float2fix15(1.2f)    // slowing per m/s for a fully sideways board
 #define RUN_HALF_M       int2fix15(12)        // half-width of the run in metres
 
 #define GATE_HALF_START  float2fix15(0.30f)
@@ -216,6 +219,7 @@ static void start_run(void) {
     g.skier_x = 0;
     g.speed = 0;                        // start at rest ...
     g.heading = HEADING_START;          // ... with the board across the slope
+    g.course = HEADING_START;
     g.dist = 0;
     heading_rate = 0;
     gates_spawned = 0;
@@ -250,6 +254,7 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
         // ease the skier back to the middle; lean right and hold to start
         g.skier_x -= multfix15(g.skier_x, float2fix15(0.1f));
         g.heading = HEADING_START;
+        g.course = HEADING_START;
         g.speed = 0;
         lean_ms = (steer > START_LEAN) ? lean_ms + dt_ms : 0;
         if (start || lean_ms >= START_HOLD_MS) {
@@ -268,12 +273,28 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
         if (g.heading >  HEADING_MAX) { g.heading =  HEADING_MAX; heading_rate = 0; }
         if (g.heading < -HEADING_MAX) { g.heading = -HEADING_MAX; heading_rate = 0; }
 
-        // --- speed: gravity along the board against friction, air and edge ---
-        fix15 c = cos_deg(g.heading);
-        fix15 drive = multfix15(G_SLOPE, c);            // negative when pointing uphill
+        // --- grip: where the board actually travels ------------------------
+        // The nose turns first; the direction of travel follows it. On a hard
+        // edge the board grips and carves (travel follows almost at once); on a
+        // flat board it skids sideways, which also scrubs speed.
+        if (g.speed < float2fix15(0.3f)) {
+            g.course = g.heading;                       // at rest: no skid
+        } else {
+            fix15 grip = GRIP_FLAT + multfix15(GRIP_EDGE, absfix15(steer));
+            fix15 k = multfix15(grip, dt);
+            if (k > int2fix15(1)) k = int2fix15(1);
+            g.course += multfix15(g.heading - g.course, k);
+        }
+        fix15 skid = absfix15(sin_deg(g.heading - g.course));   // 0 = carving, 1 = fully sideways
+
+        // --- speed: gravity along the travel direction against friction, air,
+        //     edge and skid ---------------------------------------------------
+        fix15 c = cos_deg(g.course);
+        fix15 drive = multfix15(G_SLOPE, c);            // negative when travelling uphill
         fix15 resist = MU_G
                      + multfix15(DRAG, multfix15(g.speed, g.speed))
-                     + multfix15(multfix15(EDGE_DRAG, absfix15(steer)), g.speed);
+                     + multfix15(multfix15(EDGE_DRAG, absfix15(steer)), g.speed)
+                     + multfix15(multfix15(SKID_DRAG, skid), g.speed);
         fix15 acc;
         if (g.speed > 0)          acc = drive - resist;
         else if (drive > MU_G)    acc = drive - MU_G;   // breaks away from rest
@@ -284,7 +305,7 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
         // --- motion: downhill part scrolls the run, across part moves the rider
         fix15 v_down = multfix15(g.speed, c);
         if (v_down < 0) v_down = 0;
-        fix15 v_across = multfix15(g.speed, sin_deg(g.heading));
+        fix15 v_across = multfix15(g.speed, sin_deg(g.course));
         g.skier_x += multfix15(divfix(v_across, RUN_HALF_M), dt);
 
         bool edge = g.skier_x >= int2fix15(1) || g.skier_x <= -int2fix15(1);

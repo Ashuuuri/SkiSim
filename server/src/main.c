@@ -177,6 +177,9 @@ int main(void) {
             if (gv->state == GS_RUN) {
                 float sp = fix2float15(gv->speed) / 20.0f;   // 0..1 of top speed
                 float turn = fabsf(fix2float15(gv->steer));
+                float skid = fabsf(sinf((fix2float15(gv->heading) - fix2float15(gv->course)) * 0.0174533f));
+                if (skid * 3.0f > turn) turn = skid * 3.0f;      // a skid scrapes loudly
+                if (turn > 1.0f) turn = 1.0f;
                 hiss = (uint32_t)(1024.0f * sp * (0.25f + 0.75f * turn));
             }
             audio_set_hiss((uint16_t)hiss);
