@@ -62,6 +62,7 @@ pico_generate_pio_header(skisim_server ${CMAKE_CURRENT_LIST_DIR}/lib/rgb.pio)
 # chip clock divider, so WiFi is expected to keep working; confirm on hardware.
 target_compile_definitions(skisim_server PRIVATE
     SYS_CLK_KHZ=150000
+    CYW43_PIO_CLOCK_DIV_INT=3   # WiFi chip bus at 150 MHz / 3 = 50 MHz PIO clock (the 125 MHz default gives 62.5): well inside spec
     PICO_STACK_SIZE=0x1000          # 4 KB per core (default 2 KB); printf with floats is stack hungry
     PICO_CORE1_STACK_SIZE=0x1000
 )

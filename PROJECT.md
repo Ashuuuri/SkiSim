@@ -77,14 +77,14 @@ The Phase 1 server has no external parts, only USB. The table below is the Phase
 
 | GPIO | Physical pin | Function | Connects to |
 | --- | --- | --- | --- |
-| GP5 | 7 | SPI0 CS | MCP4822 pin 2 |
-| GP6 | 9 | SPI0 SCK | MCP4822 pin 3 |
-| GP7 | 10 | SPI0 TX | MCP4822 pin 4 SDI |
+| GP13 | 17 | SPI1 CS | MCP4822 pin 2 (as wired on the server breadboard) |
+| GP10 | 14 | SPI1 SCK | MCP4822 pin 3 |
+| GP11 | 15 | SPI1 TX | MCP4822 pin 4 SDI |
 | GP8 | 11 | I2C0 SDA | Reserved: MPU6050 SDA in the wired fallback |
 | GP9 | 12 | I2C0 SCL | Reserved: MPU6050 SCL in the wired fallback |
-| GP10 | 14 | Encoder A | KY-040 CLK |
-| GP11 | 15 | Encoder B | KY-040 DT |
-| GP12 | 16 | Encoder button | KY-040 SW (enable internal pull-up) |
+| GP2 | 4 | Encoder A | KY-040 CLK (moved: GP10/GP11 are now the DAC) |
+| GP3 | 5 | Encoder B | KY-040 DT |
+| GP4 | 6 | Encoder button | KY-040 SW (enable internal pull-up) |
 | GP16 | 21 | VGA HSYNC | DB15 pin 13 |
 | GP17 | 22 | VGA VSYNC | DB15 pin 14 |
 | GP18 | 24 | VGA green low bit | 470 Ω → DB15 pin 2 |
@@ -136,6 +136,7 @@ The full breadboard wiring diagram (with numbered wires and positions) is in a s
 
   The output is `build/skisim_client.uf2` (or `build/skisim_server.uf2`).
 - Serial output goes to both USB and UART0 (GP0 TX / GP1 RX, 115200 baud).
+- **Server system clock is 150 MHz.** The course VGA driver's PIO timing (hsync/vsync divide by 6, rgb pixel hold times) assumes 150 MHz, which is what the Pico 2 labs use. `server/CMakeLists.txt` sets `SYS_CLK_KHZ=150000` so the RP2040 boots at 150 MHz; the course files stay unchanged. The SDK supports up to 200 MHz on the RP2040 with the default wireless clock divider, but WiFi must still be confirmed on hardware at this clock (see Section 9).
 - Numerics: use the course's `fix15` fixed-point format for filtering and game physics (the RP2040 has no hardware FPU). The `atan2` that converts accelerometer readings to an angle runs once per sample and may use float.
 
 ---
@@ -243,7 +244,8 @@ SkiSim/
         ├── source_udp.c       default: UDP receive, latency measurement
         ├── source_local.c     wired fallback: local MPU6050
         ├── net_ap.c / .h      run AP, static IP
-        ├── calibrate.c / .h   three-point calibration, steer normalization
+        ├── config.h           logging, DAC pins, steering and game tuning
+        ├── calibrate.c / .h   three-point calibration, steer normalization (to do; simple zeroing lives in main.c)
         ├── game.c / .h        slope, gates, collision, scoring (core 0)
         ├── render.c / .h      VGA drawing (core 1)
         ├── audio.c / .h       DAC timer ISR, sound synthesis
@@ -269,6 +271,7 @@ Rules:
 | 6 | Latency measurement (ping port 4211) | Latency distribution printed; measured once before and once after disabling power saving for comparison |
 | 7 | Reconnection | Unplug and replug client power; it recovers automatically and the server does not crash |
 | **Phase 1 complete** | | |
+| 8a | Server drives VGA with a link test screen: live angle, tilt gauge, board icon, packet statistics (`server/src/render.c`). Test procedure in `server/VGA_LINK_TEST.md` | Monitor shows the screen; tilting the client moves the needle and board icon in real time; WiFi still connects at 150 MHz |
 | 8 | Server drives VGA: draw slope, gates, skier, controlled by received angle; **check RAM first** | Tilting the client turns the skier in real time; `arm-none-eabi-size` shows RAM headroom |
 | 9 | Calibration and `steer` normalization | After calibration, people of different weights all reach ±1 at maximum tilt |
 | 10 | Game rules, scoring, state machine | Can play a full run from the menu and see the results |
@@ -276,14 +279,17 @@ Rules:
 | 12 | Client on battery, mounted under the rocking board | Fully playable with the client's USB unplugged |
 | **Phase 2 complete** | | |
 
+**Status (first playable version):** steps 8, 10 and 11 have a first implementation that is not yet tested on hardware. `game.c` (slope, gates, scoring, MENU/RUN/RESULT), `render.c` (pseudo-3D view from behind the skier, HUD), `audio.c` (DDS carve hiss, gate chime, miss and edge sounds, start/end jingles on the MCP4822, timer interrupt on core 1) and `input.c` (serial test keys: `g` start, `a`/`d` steer, `s` straight, `w` auto-weave, `k` keys/board, `c` re-zero). Calibration is simplified for now: "level" is taken when the board connects and slowly follows the board while the player stands in the menu; full tilt is `SKI_STEER_FULL_DEG` in `server/src/config.h`. Three-point calibration (step 9) and the encoder menu are still to do. The course VGA driver's fill routines do not clip negative coordinates, so `render.c` draws through its own clipped helpers.
+
 ---
 
 ## 9. Known Limitations and Notes
 
-- **Server RAM will be tight**: the RP2040 has only 264 KB. One 16-color 640×480 frame buffer is 153.6 KB. The course VGA driver (`vga16_graphics_v3.c`) defaults to double buffering (`DOUBLE_BUFFER_60`, about 307 KB), which does not fit on the RP2040 at all. **Change it to `DOUBLE_BUFFER_NONE`**; this is the only edit allowed to course files. That leaves about 110 KB for lwIP, both cores' stacks, and game state. The cost is possible tearing or flicker, since drawing happens on the displayed buffer; reduce it by redrawing only regions that changed. Phase 1 has no VGA so this is not an issue; the risk appears at Phase 2 Step 8 when VGA is added. Check with `arm-none-eabi-size` after every build. If RAM still runs out or flicker is unacceptable, the fallback is to switch the server to a Pico 2 W (RP2350) with the same pins and architecture. Do not lower the resolution to save RAM without first confirming with the user.
+- **Server RAM will be tight**: the RP2040 has only 264 KB. One 16-color 640×480 frame buffer is 153.6 KB. The course VGA driver (`vga16_graphics_v3.c`) defaults to double buffering (`DOUBLE_BUFFER_60`, about 307 KB), which does not fit on the RP2040 at all. **Change it to `DOUBLE_BUFFER_NONE`**; this is the only edit allowed to course files. That leaves about 110 KB for lwIP, both cores' stacks, and game state. The cost is possible tearing or flicker, since drawing happens on the displayed buffer; reduce it by redrawing only regions that changed. Phase 1 has no VGA so this is not an issue; the risk appears at Phase 2 Step 8 when VGA is added. Check with `arm-none-eabi-size` after every build. Measured at step 8a: static RAM ends at `0x2002C37C` (about 181 KB used including the 153.6 KB frame buffer), leaving about 78 KB of heap. If RAM still runs out or flicker is unacceptable, the fallback is to switch the server to a Pico 2 W (RP2350) with the same pins and architecture. Do not lower the resolution to save RAM without first confirming with the user.
 - **On the client, the top + rail is battery positive (about 4.5 V)**. The MPU6050 VCC must go to the Pico's 3V3 (pin 36).
 - Turn off the battery holder switch before plugging in USB to flash.
-- Before changing the system clock, confirm WiFi still works; the wireless chip's interface clock is divided down from the system clock.
+- Before changing the system clock, confirm WiFi still works; the wireless chip's interface clock is divided down from the system clock. The server runs at 150 MHz (Section 4) and WiFi was confirmed working at that clock (the `skisim` AP is visible). If WiFi ever fails at 150 MHz, first try `CYW43_PIO_CLOCK_DIV_INT=3` as a compile definition on the server target.
+- In single-buffer mode (`DOUBLE_BUFFER_NONE`) the VGA driver's `draw_start_signal()` never returns 1, so drawing loops must pace themselves (for example with `sleep_ms`).
 - Keep the I2C wires running under the board within 50 cm. The board unit runs I2C at 400 kHz so a 14-byte read (about 0.4 ms) fits the 2 ms sample period. If long wires cause read errors, set `SKI_I2C_BAUD` to 100000 and `SKI_SAMPLE_HZ` to 250 in `board/src/config.h`.
 - Do not run the I2C wires along GP16/GP17: those pins sit next to the WiFi antenna, and with the radio on the MPU6050 bus locked up there. GP8/GP9 work.
 - Solder the MPU6050 header pins. Unsoldered pins let address scans pass but break longer transfers.

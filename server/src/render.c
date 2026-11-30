@@ -81,8 +81,19 @@ static void take_snapshot(void) {
 // ---------------------------------------------------------------------------
 typedef struct { short x0, y0, x1, y1; } box_t;   // inclusive; x1 < x0 means empty
 
-static int   clip_top = 0;          // rows above this are never touched
+// Clip window: drawing outside it is skipped. In "dry" mode nothing is drawn
+// at all, only the bounding box is measured.
+static int   clip_x0 = 0, clip_y0 = 0, clip_x1 = SCR_W - 1, clip_y1 = SCR_H - 1;
+static bool  dry = false;
 static box_t cur_box;               // grows as one thing is drawn
+
+static void set_clip(int x0, int y0, int x1, int y1) {
+    clip_x0 = x0 < 0 ? 0 : x0;
+    clip_y0 = y0 < 0 ? 0 : y0;
+    clip_x1 = x1 > SCR_W - 1 ? SCR_W - 1 : x1;
+    clip_y1 = y1 > SCR_H - 1 ? SCR_H - 1 : y1;
+}
+static void clip_from(int y0) { set_clip(0, y0, SCR_W - 1, SCR_H - 1); }
 
 static void box_begin(void) { cur_box.x0 = SCR_W; cur_box.y0 = SCR_H; cur_box.x1 = -1; cur_box.y1 = -1; }
 
@@ -94,21 +105,23 @@ static void box_add(int x0, int y0, int x1, int y1) {
 }
 
 static void hspan(int y, int xa, int xb, char c) {
-    if (y < clip_top || y >= SCR_H) return;
+    if (y < clip_y0 || y > clip_y1) return;
     if (xa > xb) { int t = xa; xa = xb; xb = t; }
-    if (xa < 0) xa = 0;
-    if (xb > SCR_W - 1) xb = SCR_W - 1;
+    if (xa < clip_x0) xa = clip_x0;
+    if (xb > clip_x1) xb = clip_x1;
     if (xb < xa) return;
-    drawHLine(xa, y, xb - xa + 1, c);
+    if (!dry) drawHLine(xa, y, xb - xa + 1, c);
     box_add(xa, y, xb, y);
 }
 
 static void rect(int x, int y, int w, int h, char c) {
-    for (int j = y; j < y + h; j++) hspan(j, x, x + w - 1, c);
+    int j0 = y < clip_y0 ? clip_y0 : y, j1 = y + h - 1 > clip_y1 ? clip_y1 : y + h - 1;
+    for (int j = j0; j <= j1; j++) hspan(j, x, x + w - 1, c);
 }
 
 static void disc(int cx, int cy, int r, char c) {
-    for (int dy = -r; dy <= r; dy++) {
+    int d0 = clip_y0 - cy > -r ? clip_y0 - cy : -r, d1 = clip_y1 - cy < r ? clip_y1 - cy : r;
+    for (int dy = d0; dy <= d1; dy++) {
         int dx = (int)sqrtf((float)(r * r - dy * dy));
         hspan(cy + dy, cx - dx, cx + dx, c);
     }
@@ -120,7 +133,10 @@ static void tri(float x0, float y0, float x1, float y1, float x2, float y2, char
     if (y2 < y0) { t = x0; x0 = x2; x2 = t; t = y0; y0 = y2; y2 = t; }
     if (y2 < y1) { t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
     if (y2 - y0 < 0.5f) return;
-    for (int y = (int)ceilf(y0); y <= (int)y2; y++) {
+    int ya = (int)ceilf(y0), yb = (int)y2;
+    if (ya < clip_y0) ya = clip_y0;
+    if (yb > clip_y1) yb = clip_y1;
+    for (int y = ya; y <= yb; y++) {
         float fy = (float)y;
         float xa = x0 + (x2 - x0) * (fy - y0) / (y2 - y0);
         float xb = (fy < y1)
@@ -188,13 +204,8 @@ static void bg_span(int y, int xa, int xb) {
     }
 }
 
-static void erase_box(const box_t *b) {
-    if (b->x1 < b->x0) return;
-    for (int y = b->y0; y <= b->y1; y++) bg_span(y, b->x0, b->x1);
-}
-
 static void draw_background(void) {
-    clip_top = 0;
+    clip_from(0);
     box_begin();
     rect(0, 0, SCR_W, HUD_H, HUD_BG);
     rect(0, HUD_H, SCR_W, HORIZON - HUD_H + 1, SKY);
@@ -366,7 +377,7 @@ static void draw_rider(int bx, float lean, float heading_deg, bool spray, uint32
 // HUD and messages
 // ---------------------------------------------------------------------------
 static void draw_hud(void) {
-    clip_top = 0;
+    clip_from(0);
     const game_view_t *g = &f.game;
     char line[96];
     snprintf(line, sizeof line,
@@ -401,11 +412,17 @@ static void draw_hud(void) {
     }
     text(264, 22, msg, col, HUD_BG);
 
-    int bx = 470, bw = 160, by = 24;            // steer bar
-    rect(bx, by, bw, 10, BLACK);
-    rect(bx + bw / 2, by - 2, 1, 14, WHITE);
+    // steer bar: only the marker moves, so only it is repainted
+    static int last_nx = -1;
+    int bx = 470, bw = 160, by = 24;
     int nx = bx + bw / 2 + (int)(fix2float15(g->steer) * (bw / 2 - 3));
-    rect(nx - 2, by, 5, 10, YELLOW);
+    if (last_nx < 0) rect(bx, by, bw, 10, BLACK);
+    if (nx != last_nx) {
+        if (last_nx >= 0) rect(last_nx - 2, by, 5, 10, BLACK);
+        rect(bx + bw / 2, by - 2, 1, 14, WHITE);
+        rect(nx - 2, by, 5, 10, YELLOW);
+        last_nx = nx;
+    }
 }
 
 // Top-down trail map in the sky: the run seen from above, with the path of
@@ -435,7 +452,6 @@ static void trail_update(void) {
 }
 
 static void draw_map(void) {
-    clip_top = 0;
     rect(MAP_X - 2, MAP_Y - 2, MAP_W + 4, MAP_H + 4, DARK_BLUE);
     rect(MAP_X, MAP_Y, MAP_W, MAP_H, WHITE);
     int mx = MAP_X + MAP_W / 2, half = MAP_W / 2 - 6;
@@ -456,7 +472,7 @@ static void draw_map(void) {
 }
 
 static void draw_overlay(void) {
-    clip_top = 0;
+    clip_from(0);
     const game_view_t *g = &f.game;
     char line[64];
     if (g->state == GS_MENU) {
@@ -479,37 +495,128 @@ static void draw_overlay(void) {
 
 // ---------------------------------------------------------------------------
 // Frame loop
+//
+// The driver has one frame buffer, so anything erased and then redrawn can be
+// caught half-done by the monitor, which shows up as blinking. To avoid that:
+//  1. only things that changed since the last frame are touched at all, and
+//  2. each changed area is rebuilt in strips of STRIP rows: background, then
+//     every object far to near, then the rider, all clipped to that strip.
+//     A row is blank for a few microseconds at most, not most of a frame.
 // ---------------------------------------------------------------------------
-static box_t prev_box[GAME_MAX_OBJ];
-static int   n_prev;
-static box_t rider_box;
+#define STRIP     12
+#define MAX_DIRTY (2 * GAME_MAX_OBJ + 4)
 
-static void erase_objects(void) {
-    clip_top = HORIZON + 1;
-    for (int i = 0; i < n_prev; i++) erase_box(&prev_box[i]);
-    n_prev = 0;
+typedef struct { uint8_t kind, variant; fix15 x, z; box_t box; } drawn_t;   // x, z exact: any move redraws
+
+static drawn_t prev_d[GAME_MAX_OBJ], cur_d[GAME_MAX_OBJ];
+static uint8_t cur_order[GAME_MAX_OBJ];
+static int     n_prev, n_cur;
+static box_t   dirty[MAX_DIRTY];
+static int     n_dirty;
+static box_t   rider_box;
+
+static bool box_empty(const box_t *b) { return b->x1 < b->x0; }
+
+static bool box_hit(const box_t *a, const box_t *b) {
+    return !box_empty(a) && !box_empty(b) &&
+           a->x0 <= b->x1 && b->x0 <= a->x1 && a->y0 <= b->y1 && b->y0 <= a->y1;
 }
 
-static void draw_objects(void) {
-    uint8_t order[GAME_MAX_OBJ];
+static void add_dirty(const box_t *b) {
+    if (box_empty(b)) return;
+    box_t m = *b;
+    // fold in every dirty box it touches, so no area is rebuilt twice
+    for (int i = 0; i < n_dirty; ) {
+        box_t e = { (short)(dirty[i].x0 - 1), (short)(dirty[i].y0 - 1),
+                    (short)(dirty[i].x1 + 1), (short)(dirty[i].y1 + 1) };
+        if (box_hit(&m, &e)) {
+            if (dirty[i].x0 < m.x0) m.x0 = dirty[i].x0;
+            if (dirty[i].y0 < m.y0) m.y0 = dirty[i].y0;
+            if (dirty[i].x1 > m.x1) m.x1 = dirty[i].x1;
+            if (dirty[i].y1 > m.y1) m.y1 = dirty[i].y1;
+            dirty[i] = dirty[--n_dirty];
+            i = 0;
+        } else {
+            i++;
+        }
+    }
+    if (n_dirty < MAX_DIRTY) dirty[n_dirty++] = m;
+}
+
+// Sort objects far to near and measure where each one lands on screen
+static void measure_objects(void) {
     int n = f.game.n_obj;
-    for (int i = 0; i < n; i++) order[i] = (uint8_t)i;
-    for (int i = 1; i < n; i++) {               // far to near: insertion sort by z
-        uint8_t k = order[i];
+    for (int i = 0; i < n; i++) cur_order[i] = (uint8_t)i;
+    for (int i = 1; i < n; i++) {               // insertion sort by z, far first
+        uint8_t k = cur_order[i];
         int j = i - 1;
-        while (j >= 0 && f.game.obj[order[j]].z < f.game.obj[k].z) { order[j + 1] = order[j]; j--; }
-        order[j + 1] = k;
+        while (j >= 0 && f.game.obj[cur_order[j]].z < f.game.obj[k].z) {
+            cur_order[j + 1] = cur_order[j]; j--;
+        }
+        cur_order[j + 1] = k;
     }
+    dry = true;
+    clip_from(HORIZON + 1);
     for (int i = 0; i < n; i++) {
-        clip_top = HORIZON + 1;
+        const game_obj_t *o = &f.game.obj[cur_order[i]];
+        drawn_t *d = &cur_d[i];
+        float sx = 0, sy = 0, k = 0;
+        bool vis = project(o->x, o->z, &sx, &sy, &k);
+        d->kind = o->kind; d->variant = o->variant;
+        d->x = o->x; d->z = o->z;
         box_begin();
-        draw_obj(&f.game.obj[order[i]]);
-        if (cur_box.x1 >= cur_box.x0) prev_box[n_prev++] = cur_box;
+        if (vis) draw_obj(o);
+        d->box = cur_box;
+    }
+    dry = false;
+    n_cur = n;
+}
+
+// Mark what changed: objects that moved, appeared or left
+static void diff_objects(void) {
+    bool used[GAME_MAX_OBJ] = { false };
+    for (int i = 0; i < n_cur; i++) {
+        drawn_t *c = &cur_d[i];
+        bool same = false;
+        for (int j = 0; j < n_prev && !same; j++) {
+            drawn_t *p = &prev_d[j];
+            if (!used[j] && p->kind == c->kind && p->variant == c->variant &&
+                p->x == c->x && p->z == c->z) {
+                used[j] = true; same = true;
+            }
+        }
+        if (!same) add_dirty(&c->box);
+    }
+    for (int j = 0; j < n_prev; j++) if (!used[j]) add_dirty(&prev_d[j].box);
+}
+
+static void rebuild(const box_t *b, int rx, float lean, float head, bool spray, uint32_t frame) {
+    for (int y = b->y0; y <= b->y1; y += STRIP) {
+        int ye = y + STRIP - 1 > b->y1 ? b->y1 : y + STRIP - 1;
+        box_t strip = { b->x0, (short)y, b->x1, (short)ye };
+        for (int r = y; r <= ye; r++) bg_span(r, b->x0, b->x1);
+        set_clip(b->x0, y, b->x1, ye);
+        for (int i = 0; i < n_cur; i++) {
+            if (box_hit(&cur_d[i].box, &strip)) draw_obj(&f.game.obj[cur_order[i]]);
+        }
+        if (box_hit(&rider_box, &strip)) draw_rider(rx, lean, head, spray, frame);
     }
 }
 
-// One frame: erase what moved, draw it again. Kept separate from the loop so
-// the PC test harness can run exactly the same code.
+// Trail map: rebuilt in strips too, and only when something on it changed
+static void update_map(bool force) {
+    static int last_sig = -1;
+    int sig = trail_n * 7919 + (int)(trail_next * 4.0f) * 31 +
+              (int)(fix2float15(f.game.skier_x) * 50.0f) * 131 +
+              (int)(fix2float15(f.game.heading) / 4.0f);
+    if (!force && sig == last_sig) return;
+    last_sig = sig;
+    for (int y = MAP_Y - 2; y < MAP_Y + MAP_H + 2; y += STRIP) {
+        set_clip(MAP_X - 2, y, MAP_X + MAP_W + 1, y + STRIP - 1);
+        draw_map();
+    }
+}
+
 static int  last_state = -1;
 static int  last_x = -10000, last_lean = 1000, last_head = 1000;
 static bool last_spray = false;
@@ -518,46 +625,51 @@ static void render_one_frame(uint32_t frame) {
     take_snapshot();
     const game_view_t *g = &f.game;
     float lean_f = fix2float15(g->steer);
-    int lean = (int)(lean_f * 26.0f);
+    int lean = (int)lroundf(lean_f * 13.0f);          // ignore sensor jitter
+    float lean_q = (float)lean / 13.0f;
     int x = rider_x();
-    float head_f = fix2float15(g->heading);
-    int head = (int)lroundf(head_f / 2.0f);
+    int head = (int)lroundf(fix2float15(g->heading) / 3.0f);
+    float head_q = (float)head * 3.0f;
     bool spray = g->state == GS_RUN && fabsf(lean_f) > 0.45f && fix2float15(g->speed) > 4.0f;
-    bool rider_moved = x != last_x || lean != last_lean || head != last_head ||
-                       spray || last_spray;
+    bool new_screen = (int)g->state != last_state;
+    bool rider_moved = new_screen || x != last_x || lean != last_lean ||
+                       head != last_head || spray || last_spray;
 
-    if ((int)g->state != last_state) {
-        // new screen: repaint the whole run and draw everything fresh
-        clip_top = HORIZON + 1;
-        for (int y = HORIZON + 1; y < SCR_H; y++) bg_span(y, 0, SCR_W - 1);
-        n_prev = 0;
-        rider_box.x1 = -1;
-        draw_objects();
-        rider_moved = true;
+    n_dirty = 0;
+    measure_objects();
+
+    box_t old_rider = rider_box;
+    dry = true;
+    clip_from(HORIZON + 1);
+    box_begin();
+    draw_rider(x, lean_q, head_q, spray, frame);
+    dry = false;
+    rider_box = cur_box;
+
+    if (new_screen) {
+        box_t all = { 0, (short)(HORIZON + 1), (short)(SCR_W - 1), (short)(SCR_H - 1) };
+        add_dirty(&all);
         if (g->state == GS_RUN) trail_reset();
         last_state = (int)g->state;
     } else {
-        if (rider_moved) erase_box(&rider_box);
-        // objects move every frame during a run; on the other screens
-        // they only need repainting after the rider's old pose is erased
-        if (g->state == GS_RUN || rider_moved) {
-            erase_objects();
-            draw_objects();
-        }
+        diff_objects();
+        if (rider_moved) { add_dirty(&old_rider); add_dirty(&rider_box); }
     }
 
-    clip_top = HORIZON + 1;
-    box_begin();
-    draw_rider(x, lean_f, head_f, spray, frame);
-    rider_box = cur_box;
+    for (int i = 0; i < n_dirty; i++) rebuild(&dirty[i], x, lean_q, head_q, spray, frame);
+
+    memcpy(prev_d, cur_d, sizeof(drawn_t) * (size_t)n_cur);
+    n_prev = n_cur;
     last_x = x;
     last_lean = lean;
     last_head = head;
     last_spray = spray;
 
+    clip_from(0);
     draw_hud();
     trail_update();
-    if (g->state == GS_RUN || (frame & 15) == 0) draw_map();
+    update_map(new_screen);
+    clip_from(0);
     draw_overlay();
 }
 
