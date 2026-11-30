@@ -33,7 +33,7 @@
 #include "audio.h"
 #include "config.h"
 
-#define FRAME_MS     33          // about 30 frames per second
+#define FRAME_MS     16          // up to 60 frames per second (frames that run long just start the next one)
 
 // Screen layout
 #define SCR_W        640
@@ -87,6 +87,39 @@ static int   clip_x0 = 0, clip_y0 = 0, clip_x1 = SCR_W - 1, clip_y1 = SCR_H - 1;
 static bool  dry = false;
 static box_t cur_box;               // grows as one thing is drawn
 
+// Strip buffer: changed areas are composed here (one byte per pixel) and then
+// copied to the screen in one pass, so the monitor never sees a half-drawn
+// picture. STRIP rows x full width = 10 KB of RAM.
+#define STRIP 16
+static uint8_t sbuf[STRIP][SCR_W];
+static bool    to_buf = false;
+static int     sb_y0;                    // screen row of sbuf[0]
+
+static inline void put_span(int y, int xa, int xb, char c) {   // xa..xb inclusive, already clipped
+    if (to_buf) memset(&sbuf[y - sb_y0][xa], c, (size_t)(xb - xa + 1));
+    else        drawHLine(xa, y, xb - xa + 1, c);
+}
+
+static inline void put_px(int x, int y, char c) {
+    if (to_buf) sbuf[y - sb_y0][x] = (uint8_t)c;
+    else        drawPixel((short)x, (short)y, c);
+}
+
+// Copy columns x0..x1 of rows y0..y1 from the strip buffer to the screen.
+// The driver packs two pixels per byte (even x = low nibble, odd x = high);
+// each byte is written once, with its final value.
+extern char *current_draw_buffer;
+static void flush_strip(int x0, int y0, int x1, int y1) {
+    for (int y = y0; y <= y1; y++) {
+        const uint8_t *src = sbuf[y - sb_y0];
+        uint8_t *row = (uint8_t *)current_draw_buffer + 320 * y;
+        int x = x0;
+        if (x & 1) { row[x >> 1] = (uint8_t)((row[x >> 1] & 0x0F) | (src[x] << 4)); x++; }
+        for (; x + 1 <= x1; x += 2) row[x >> 1] = (uint8_t)(src[x] | (src[x + 1] << 4));
+        if (x == x1) row[x >> 1] = (uint8_t)((row[x >> 1] & 0xF0) | src[x]);
+    }
+}
+
 static void set_clip(int x0, int y0, int x1, int y1) {
     clip_x0 = x0 < 0 ? 0 : x0;
     clip_y0 = y0 < 0 ? 0 : y0;
@@ -110,7 +143,7 @@ static void hspan(int y, int xa, int xb, char c) {
     if (xa < clip_x0) xa = clip_x0;
     if (xb > clip_x1) xb = clip_x1;
     if (xb < xa) return;
-    if (!dry) drawHLine(xa, y, xb - xa + 1, c);
+    if (!dry) put_span(y, xa, xb, c);
     box_add(xa, y, xb, y);
 }
 
@@ -122,7 +155,8 @@ static void rect(int x, int y, int w, int h, char c) {
 static void disc(int cx, int cy, int r, char c) {
     int d0 = clip_y0 - cy > -r ? clip_y0 - cy : -r, d1 = clip_y1 - cy < r ? clip_y1 - cy : r;
     for (int dy = d0; dy <= d1; dy++) {
-        int dx = (int)sqrtf((float)(r * r - dy * dy));
+        int q = r * r - dy * dy, dx = 0;
+        while ((dx + 1) * (dx + 1) <= q) dx++;           // integer sqrt, r is small
         hspan(cy + dy, cx - dx, cx + dx, c);
     }
 }
@@ -136,13 +170,21 @@ static void tri(float x0, float y0, float x1, float y1, float x2, float y2, char
     int ya = (int)ceilf(y0), yb = (int)y2;
     if (ya < clip_y0) ya = clip_y0;
     if (yb > clip_y1) yb = clip_y1;
+    if (ya > yb) return;
+    // edge slopes in 16.16 fixed point: three divisions per triangle, not per row
+    int32_t s02 = (int32_t)((x2 - x0) * 65536.0f / (y2 - y0));
+    int32_t s01 = (y1 - y0 < 0.5f) ? 0 : (int32_t)((x1 - x0) * 65536.0f / (y1 - y0));
+    int32_t s12 = (y2 - y1 < 0.5f) ? 0 : (int32_t)((x2 - x1) * 65536.0f / (y2 - y1));
+    int32_t fx0 = (int32_t)(x0 * 65536.0f), fx1 = (int32_t)(x1 * 65536.0f);
+    int32_t fy0 = (int32_t)(y0 * 65536.0f), fy1 = (int32_t)(y1 * 65536.0f);
+    int y1i = (int)ceilf(y1);
     for (int y = ya; y <= yb; y++) {
-        float fy = (float)y;
-        float xa = x0 + (x2 - x0) * (fy - y0) / (y2 - y0);
-        float xb = (fy < y1)
-            ? (y1 - y0 < 0.5f ? x1 : x0 + (x1 - x0) * (fy - y0) / (y1 - y0))
-            : (y2 - y1 < 0.5f ? x1 : x1 + (x2 - x1) * (fy - y1) / (y2 - y1));
-        hspan(y, (int)xa, (int)xb, c);
+        int32_t dy0 = (y << 16) - fy0;
+        int32_t xa = fx0 + (int32_t)(((int64_t)s02 * dy0) >> 16);
+        int32_t xb;
+        if (y < y1i) xb = (y1 - y0 < 0.5f) ? fx1 : fx0 + (int32_t)(((int64_t)s01 * dy0) >> 16);
+        else         xb = (y2 - y1 < 0.5f) ? fx1 : fx1 + (int32_t)(((int64_t)s12 * ((y << 16) - fy1)) >> 16);
+        hspan(y, xa >> 16, xb >> 16, c);
     }
 }
 
@@ -179,27 +221,42 @@ static float half_width_at(int y) {
 static const float GROOM_U[] = { -0.66f, -0.33f, 0.0f, 0.33f, 0.66f };
 
 // Repaint the background on row y from xa to xb (both inclusive)
+// Per-row edges of the run and corduroy positions, worked out once
+#define N_GROOM (sizeof GROOM_U / sizeof GROOM_U[0])
+static short row_xl[SCR_H], row_xr[SCR_H], row_groom[SCR_H][N_GROOM];
+static bool  rows_ready = false;
+
+static void build_row_tables(void) {
+    for (int y = HORIZON + 1; y < SCR_H; y++) {
+        float hw = half_width_at(y);
+        row_xl[y] = (short)(CX - hw);
+        row_xr[y] = (short)(CX + hw);
+        for (unsigned i = 0; i < N_GROOM; i++) row_groom[y][i] = (short)(CX + GROOM_U[i] * hw);
+    }
+    rows_ready = true;
+}
+
 static void bg_span(int y, int xa, int xb) {
     if (y <= HORIZON || y >= SCR_H) return;
     if (xa < 0) xa = 0;
     if (xb > SCR_W - 1) xb = SCR_W - 1;
     if (xb < xa) return;
-    float hw = half_width_at(y);
-    int xl = (int)(CX - hw), xr = (int)(CX + hw);
+    if (!rows_ready) build_row_tables();
+    int xl = row_xl[y], xr = row_xr[y];
 
     // hills | run | hills
-    if (xa < xl) drawHLine(xa, y, (xb < xl ? xb : xl - 1) - xa + 1, SIDE_SNOW);
+    if (xa < xl) put_span(y, xa, xb < xl ? xb : xl - 1, SIDE_SNOW);
     int ra = xa > xl ? xa : xl, rb = xb < xr ? xb : xr;
-    if (rb >= ra) drawHLine(ra, y, rb - ra + 1, RUN_SNOW);
-    if (xb > xr) { int s = xa > xr ? xa : xr + 1; drawHLine(s, y, xb - s + 1, SIDE_SNOW); }
+    if (rb >= ra) put_span(y, ra, rb, RUN_SNOW);
+    if (xb > xr) put_span(y, xa > xr ? xa : xr + 1, xb, SIDE_SNOW);
 
     // crisp edges of the run, and corduroy on alternate rows
-    if (xl >= xa && xl <= xb) drawPixel((short)xl, (short)y, BLUE);
-    if (xr >= xa && xr <= xb) drawPixel((short)xr, (short)y, BLUE);
+    if (xl >= xa && xl <= xb) put_px(xl, y, BLUE);
+    if (xr >= xa && xr <= xb) put_px(xr, y, BLUE);
     if (y & 1) {
-        for (unsigned i = 0; i < sizeof GROOM_U / sizeof GROOM_U[0]; i++) {
-            int gx = (int)(CX + GROOM_U[i] * hw);
-            if (gx >= xa && gx <= xb) drawPixel((short)gx, (short)y, GROOM);
+        for (unsigned i = 0; i < N_GROOM; i++) {
+            int gx = row_groom[y][i];
+            if (gx >= xa && gx <= xb) put_px(gx, y, GROOM);
         }
     }
 }
@@ -416,11 +473,17 @@ static void draw_hud(void) {
     static int last_nx = -1;
     int bx = 470, bw = 160, by = 24;
     int nx = bx + bw / 2 + (int)(fix2float15(g->steer) * (bw / 2 - 3));
-    if (last_nx < 0) rect(bx, by, bw, 10, BLACK);
-    if (nx != last_nx) {
-        if (last_nx >= 0) rect(last_nx - 2, by, 5, 10, BLACK);
+    if (nx != last_nx) {                       // compose the bar off screen, then show it
+        to_buf = true;
+        sb_y0 = by - 2;
+        set_clip(bx, by - 2, bx + bw - 1, by + 11);
+        rect(bx, by - 2, bw, 14, HUD_BG);
+        rect(bx, by, bw, 10, BLACK);
         rect(bx + bw / 2, by - 2, 1, 14, WHITE);
         rect(nx - 2, by, 5, 10, YELLOW);
+        to_buf = false;
+        flush_strip(bx, by - 2, bx + bw - 1, by + 11);
+        clip_from(0);
         last_nx = nx;
     }
 }
@@ -503,7 +566,6 @@ static void draw_overlay(void) {
 //     every object far to near, then the rider, all clipped to that strip.
 //     A row is blank for a few microseconds at most, not most of a frame.
 // ---------------------------------------------------------------------------
-#define STRIP     12
 #define MAX_DIRTY (2 * GAME_MAX_OBJ + 4)
 
 typedef struct { uint8_t kind, variant; fix15 x, z; box_t box; } drawn_t;   // x, z exact: any move redraws
@@ -594,12 +656,16 @@ static void rebuild(const box_t *b, int rx, float lean, float head, bool spray, 
     for (int y = b->y0; y <= b->y1; y += STRIP) {
         int ye = y + STRIP - 1 > b->y1 ? b->y1 : y + STRIP - 1;
         box_t strip = { b->x0, (short)y, b->x1, (short)ye };
+        to_buf = true;                       // compose off screen ...
+        sb_y0 = y;
         for (int r = y; r <= ye; r++) bg_span(r, b->x0, b->x1);
         set_clip(b->x0, y, b->x1, ye);
         for (int i = 0; i < n_cur; i++) {
             if (box_hit(&cur_d[i].box, &strip)) draw_obj(&f.game.obj[cur_order[i]]);
         }
         if (box_hit(&rider_box, &strip)) draw_rider(rx, lean, head, spray, frame);
+        to_buf = false;
+        flush_strip(b->x0, y, b->x1, ye);    // ... then show it in one pass
     }
 }
 
@@ -612,8 +678,13 @@ static void update_map(bool force) {
     if (!force && sig == last_sig) return;
     last_sig = sig;
     for (int y = MAP_Y - 2; y < MAP_Y + MAP_H + 2; y += STRIP) {
-        set_clip(MAP_X - 2, y, MAP_X + MAP_W + 1, y + STRIP - 1);
-        draw_map();
+        int ye = y + STRIP - 1 > MAP_Y + MAP_H + 1 ? MAP_Y + MAP_H + 1 : y + STRIP - 1;
+        to_buf = true;
+        sb_y0 = y;
+        set_clip(MAP_X - 2, y, MAP_X + MAP_W + 1, ye);
+        draw_map();                          // its frame covers every pixel of the box
+        to_buf = false;
+        flush_strip(MAP_X - 2, y, MAP_X + MAP_W + 1, ye);
     }
 }
 
@@ -656,7 +727,12 @@ static void render_one_frame(uint32_t frame) {
         if (rider_moved) { add_dirty(&old_rider); add_dirty(&rider_box); }
     }
 
-    for (int i = 0; i < n_dirty; i++) rebuild(&dirty[i], x, lean_q, head_q, spray, frame);
+    box_t ov = { 0, 190, (short)(SCR_W - 1), 300 };      // menu / results text band
+    bool overlay_hit = new_screen;
+    for (int i = 0; i < n_dirty; i++) {
+        rebuild(&dirty[i], x, lean_q, head_q, spray, frame);
+        if (box_hit(&dirty[i], &ov)) overlay_hit = true;
+    }
 
     memcpy(prev_d, cur_d, sizeof(drawn_t) * (size_t)n_cur);
     n_prev = n_cur;
@@ -669,8 +745,13 @@ static void render_one_frame(uint32_t frame) {
     draw_hud();
     trail_update();
     update_map(new_screen);
-    clip_from(0);
-    draw_overlay();
+    static uint32_t last_overlay_s = 0xFFFFFFFF;          // results countdown ticks once a second
+    uint32_t sec = g->state_ms / 1000;
+    if (overlay_hit || (g->state == GS_RESULT && sec != last_overlay_s)) {
+        clip_from(0);
+        draw_overlay();
+        last_overlay_s = sec;
+    }
 }
 
 void render_core1_entry(void) {
@@ -682,6 +763,10 @@ void render_core1_entry(void) {
     while (true) {
         render_one_frame(frame++);
         next = delayed_by_ms(next, FRAME_MS);
-        sleep_until(next);
+        if (absolute_time_diff_us(get_absolute_time(), next) < 0) {
+            next = get_absolute_time();              // frame ran long: don't try to catch up
+        } else {
+            sleep_until(next);
+        }
     }
 }
