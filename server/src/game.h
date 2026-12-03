@@ -50,7 +50,7 @@ typedef struct {
 #define GAME_EV_EDGE    (1u << 4)   // skier hit the slope edge
 #define GAME_EV_CRASH   (1u << 5)   // skier hit an obstacle
 
-#define GAME_CRASH_MS   1500        // time down after hitting an obstacle
+#define GAME_CRASH_MS   1500        // fall animation duration
 
 typedef struct {
     game_state_t state;
@@ -72,7 +72,8 @@ typedef struct {
     uint32_t state_ms;      // time in the current state
     uint8_t  last_event;    // GAME_EV_GATE, GAME_EV_MISS or GAME_EV_CRASH, for the HUD
     uint32_t last_event_ms; // run_ms when it happened
-    uint32_t crash_ms;      // > 0 while down after hitting an obstacle (counts down)
+    uint32_t crash_ms;      // remaining fall animation time; stays > 0 while waiting
+    bool     waiting_body;  // stopped after a crash until the body task completes
     int8_t   crash_side;    // which way the rider fell: -1 left, +1 right
     uint16_t crashes;       // obstacles hit this run
     uint8_t  n_obj;
@@ -84,6 +85,9 @@ void game_init(uint32_t seed);
 // Advance the game by dt_ms. steer is -1..+1. start is a key press.
 // Returns a mask of GAME_EV_* that happened during this step.
 uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms);
+
+// Resume only a crash that is waiting for the body exercise.
+void game_body_completed(void);
 
 // Current state, for drawing. Valid until the next game_update().
 const game_view_t *game_view(void);

@@ -4,8 +4,9 @@
 #include <string.h>
 #define G 9.80665f
 #define RAD_PER_DEG 0.01745329252f
-#define DOWN_METRES 0.18f
-#define UP_METRES 0.18f
+// One recovery requires more than 40 cm down, then more than 40 cm up.
+#define DOWN_METRES 0.40f
+#define UP_METRES 0.40f
 // Damping limits drift but also reduces the estimated displacement.
 #define VELOCITY_DAMPING_PER_SECOND 0.98f
 #define GRAVITY_CORRECTION_PER_SECOND 0.35f
@@ -88,10 +89,10 @@ bool squat_update(squat_t *s, const mpu6050_raw_t *r, float dt) {
     // an upward movement from the lowest point; report completion only once.
     if (!s->down) {
         if (s->height > s->peak) s->peak = s->height;
-        if (s->peak-s->height >= DOWN_METRES) { s->down = true; s->low = s->height; }
+        if (s->peak-s->height > DOWN_METRES) { s->down = true; s->low = s->height; }
     } else {
         if (s->height < s->low) s->low = s->height;
-        if (s->height-s->low >= UP_METRES) { s->active = false; return true; }
+        if (s->height-s->low > UP_METRES) { s->active = false; return true; }
     }
     return false;
 }

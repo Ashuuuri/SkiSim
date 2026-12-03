@@ -7,19 +7,20 @@ Wi-Fi link is up; it does not indicate IMU health or task completion.
 Verify the actual wiring and common ground before powering the sensor.
 
 Build `skisim_body` using the Pico SDK, then flash the resulting UF2. Flash the
-updated `skisim_server` to the server Pico W. On the server serial console,
-press `b` and Enter to request a test. Watch for `[body] started task ...`,
-then `[body] completed task ...` after the action. On the body console watch
+updated `skisim_server` to the server Pico. Hitting an obstacle starts a body
+task and stops the skier until the IMU detects a descent of more than 40 cm
+followed by an ascent of more than 40 cm. On the body console watch
 the link status, `active`, `down`, estimated height (`h`, metres) and velocity
 (`v`, metres/second). Start and completion packets are retransmitted; the
 server acknowledges completion, and only one task can be pending at a time.
-This serial test is not connected to a game event yet.
+With an external hotspot, define a distinct `SKI_BODY_IP` in `wifi_local.h`
+on the same subnet, and use the same settings on both firmware builds.
 Relative height and vertical velocity are estimated continuously for monitoring,
 without a server task. Starting a task resets both estimates to zero; IMU error
 reinitialisation also resets the estimates.
 
 This is an experimental IMU-only estimate, not validated on hardware. The
-18 cm thresholds, gravity correction and velocity damping in `src/squat.c`
+40 cm thresholds, gravity correction and velocity damping in `src/squat.c`
 are initial tuning values, not guaranteed physical distances. Bias, sensor
 orientation error and initial movement can cause drift, missed actions, or
 false detections, especially over long waits. There is no timeout or task

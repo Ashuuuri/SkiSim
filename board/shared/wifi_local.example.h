@@ -16,6 +16,7 @@
 
 #define SKI_SERVER_IP      "172.20.10.11"
 #define SKI_CLIENT_IP      "172.20.10.12"
+#define SKI_BODY_IP        "172.20.10.13"   // distinct free IP for the body unit
 #define SKI_NETMASK        "255.255.255.240"
 #define SKI_GATEWAY_IP     "172.20.10.1"
 

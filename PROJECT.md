@@ -322,3 +322,22 @@ Rules:
 - DAC pins: the VGA (GP16–GP21) and MPU6050 I2C (GP8/GP9) pins in Section 3.2 have been confirmed against the course `MPU6050_IMU_Demo`. The DAC pins (GP5–GP7) still need to be checked against a course Lab that uses the DAC.
 - Whether WiFi is allowed for the final project (confirm with the TA).
 - When the second Pico W arrives: Phase 1 needs both boards from the start.
+
+## 12. Body IMU crash recovery
+
+The server starts a body exercise over UDP port 4212 on every obstacle crash.
+The skier stays down and the run timer is paused until the matching task is
+completed. The body detects more than 40 cm down and then more than 40 cm up;
+its single-IMU displacement estimate is experimental and needs hardware tests.
+START and COMPLETE are retried, and ACKs prevent duplicate completion events.
+With the built-in AP, the body uses 192.168.4.3. For an external hotspot set
+SKI_BODY_IP to a free address on the hotspot subnet in wifi_local.h on both
+builds, in addition to the other network settings. A disconnected or failed
+body unit leaves the skier waiting; there is no automatic bypass.
+
+Hardware check: flash both current Pico 2 W builds, join the same network,
+start a run and hit a rock. Confirm the skier stays down and the server starts
+a body task. A movement under 40 cm should not complete it; after more than
+40 cm down and up, check the server reports recovery and skiing resumes. Try
+disconnecting/reconnecting body during the wait. Actual accuracy, false
+positives and missed detections must be measured with the waist-mounted IMU.

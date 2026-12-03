@@ -189,6 +189,7 @@ static uint32_t scroll(fix15 d, bool gates_on) {
             g.score -= SCORE_CRASH;
             if (g.score < 0) g.score = 0;
             g.crash_ms = CRASH_MS;
+            g.waiting_body = true;
             g.crash_side = (g.skier_x < o.x) ? -1 : 1;
             g.last_event = GAME_EV_CRASH;
             g.last_event_ms = g.run_ms;
@@ -231,6 +232,7 @@ static void enter_menu(void) {
     g.speed = 0;
     lean_ms = 0;
     g.crash_ms = 0;
+    g.waiting_body = false;
     // drop leftover gates and obstacles, keep the scenery
     int keep = 0;
     for (int i = 0; i < g.n_obj; i++) {
@@ -247,6 +249,7 @@ static void start_run(void) {
     g.gates_passed = g.gates_missed = g.gates_total = 0;
     g.crashes = 0;
     g.crash_ms = 0;
+    g.waiting_body = false;
     g.last_event = 0;
     g.skier_x = 0;
     g.speed = 0;                        // start at rest ...
@@ -296,17 +299,22 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
         break;
 
     case GS_RUN: {
-        g.run_ms += dt_ms;
-
-        // --- down after a crash: no motion; then up again facing downhill --
-        if (g.crash_ms > 0) {
+        // Keep the rider down and the run paused until the body task completes.
+        if (g.waiting_body) {
             g.speed = 0;
             heading_rate = 0;
-            g.crash_ms = g.crash_ms > dt_ms ? g.crash_ms - dt_ms : 0;
-            if (g.crash_ms == 0) {
-                g.heading = int2fix15(20 * g.crash_side);   // get up pointing roughly downhill
-                g.course = g.heading;
-            }
+            // Keep 1 ms after the fall animation so the renderer stays down.
+            g.crash_ms = g.crash_ms > dt_ms ? g.crash_ms - dt_ms : 1;
+            break;
+        }
+        g.run_ms += dt_ms;
+
+        // A collision on the last gate must still wait for recovery.
+        if (g.gates_total >= SKI_RUN_GATES) {
+            g.state = GS_RESULT;
+            g.state_ms = 0;
+            if (g.score > g.best) g.best = g.score;
+            ev |= GAME_EV_END;
             break;
         }
 
@@ -363,7 +371,7 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
         g.dist += multfix15(v_down, dt);
         ev |= scroll(multfix15(v_down, dt), true);
 
-        if (g.gates_total >= SKI_RUN_GATES) {
+        if (g.gates_total >= SKI_RUN_GATES && !g.waiting_body) {
             g.state = GS_RESULT;
             g.state_ms = 0;
             if (g.score > g.best) g.best = g.score;
@@ -384,6 +392,14 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
         break;
     }
     return ev;
+}
+
+void game_body_completed(void) {
+    if (g.state != GS_RUN || !g.waiting_body) return;
+    g.waiting_body = false;
+    g.crash_ms = 0;
+    g.heading = int2fix15(20 * g.crash_side);
+    g.course = g.heading;
 }
 
 const game_view_t *game_view(void) {

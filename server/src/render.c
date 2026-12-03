@@ -980,7 +980,12 @@ static void draw_hud(uint32_t frame) {
 
     // toast under the pips: gate passed, missed, or crash
     bool ev = g->state == GS_RUN && g->last_event && g->run_ms - g->last_event_ms < 1200;
-    if (ev && (g->last_event == GAME_EV_GATE || g->last_event == GAME_EV_MISS ||
+    if (g->state == GS_RUN && g->waiting_body) {
+        const char *msg = "SQUAT 40 CM THEN STAND";
+        int w = text_w(&F_SMALL, msg, 1) + 24;
+        card(320 - w / 2, 88, w, 20, 10, RED);
+        label_c(&F_SMALL, 320, 94, msg, WHITE, -1, -1, 1);
+    } else if (ev && (g->last_event == GAME_EV_GATE || g->last_event == GAME_EV_MISS ||
                g->last_event == GAME_EV_CRASH)) {
         const char *msg = g->last_event == GAME_EV_GATE ? "NICE GATE  +10" :
                           g->last_event == GAME_EV_CRASH ? "CRASH!  -10" : "MISSED  -5";

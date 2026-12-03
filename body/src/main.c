@@ -48,7 +48,7 @@ int main(void) {
     if (cyw43_arch_init_with_country(CYW43_COUNTRY_USA)) return 1;
     cyw43_arch_enable_sta_mode();
     ip4_addr_t ip, mask, gateway;
-    ip4addr_aton(BODY_IP, &ip); ip4addr_aton(SKI_NETMASK, &mask); ip4addr_aton(SKI_SERVER_IP, &gateway);
+    ip4addr_aton(BODY_IP, &ip); ip4addr_aton(SKI_NETMASK, &mask); ip4addr_aton(SKI_GATEWAY_IP, &gateway);
     ipaddr_aton(SKI_SERVER_IP, &server);
     cyw43_arch_lwip_begin();
     netif_set_addr(&cyw43_state.netif[CYW43_ITF_STA], &ip, &mask, &gateway);

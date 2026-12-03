@@ -48,6 +48,7 @@ add_executable(skisim_server
     src/game.c
     src/audio.c
     src/input.c
+    src/body_link.c
     ${SKI_SOURCE_FILE}
     lib/vga16_graphics_v3.c     # course VGA driver (it #includes the font files)
 )

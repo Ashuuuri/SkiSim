@@ -27,6 +27,7 @@
 #include "game.h"
 #include "audio.h"
 #include "input.h"
+#include "body_link.h"
 
 #define BLINK_FAST_MS  100
 #define BLINK_SLOW_MS  500
@@ -94,7 +95,7 @@ int main(void) {
     printf("[server] test keys: g start, a/d steer, s straight, w auto-weave, "
            "k keys/board, c re-zero, t sound test\n");
 
-    if (net_ap_init() != 0 || sensor_source_init() != 0) {
+    if (net_ap_init() != 0 || sensor_source_init() != 0 || !body_link_init()) {
         while (true) {
             printf("[server] network init failed, check PICO_BOARD (pico2_w or pico_w)\n");
             sleep_ms(1000);
@@ -115,6 +116,12 @@ int main(void) {
     bool was_live = false;
 
     while (true) {
+        body_link_poll();
+        uint32_t body_done;
+        if (body_link_take_completed(&body_done)) {
+            game_body_completed();
+            printf("[body] recovery complete for task %lu\n", (unsigned long)body_done);
+        }
         sensor_log_entry_t e;
         while (sensor_source_next_log(&e)) {
             printf("rx unit=%u seq=%lu angle=%+.2f rate=%+.1f flags=%u\n",
@@ -165,6 +172,8 @@ int main(void) {
             }
 
             uint32_t ev = game_update(steer, in.start, SKI_GAME_TICK_MS);
+            if ((ev & GAME_EV_CRASH) && !body_link_start())
+                printf("[body] could not start recovery task; still waiting\n");
             play_events(ev);
             if (in.test_sound) {
                 audio_play(SFX_GATE);
