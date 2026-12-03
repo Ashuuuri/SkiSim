@@ -1,2 +1,5 @@
 build/
 .DS_Store
+
+# Local WiFi hotspot settings (contain a password)
+board/shared/wifi_local.h

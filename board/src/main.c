@@ -224,11 +224,12 @@ int main(void) {
             seconds++;
             imu_state_t s;
             imu_snapshot(&s);
-            printf("[client] t=%lus  wifi=%s  sent=%lu/s  "
+            printf("[client] t=%lus  wifi=%s  rssi=%d dBm  sent=%lu/s  "
                    "angle=%+6.2f deg  rate=%+7.1f dps  imu=%lu/s  %s%s  "
                    "imu_err=%lu  reinit=%lu\n",
                    (unsigned long)seconds,
                    net_client_is_connected() ? "connected" : "searching",
+                   net_client_rssi(),
                    (unsigned long)sent,
                    (double)fix2float15(s.angle), (double)fix2float15(s.rate),
                    (unsigned long)(s.samples - prev.samples),

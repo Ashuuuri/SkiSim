@@ -118,7 +118,7 @@ The full breadboard wiring diagram (with numbered wires and positions) is in a s
 ## 4. Software Environment
 
 - C, Raspberry Pi Pico SDK, CMake.
-- `PICO_BOARD=pico_w` for both server and client; otherwise the wireless chip and LED do not work. (Older course Lab projects use `pico2`; do not copy that setting.)
+- `PICO_BOARD=pico2_w` for both server and client (the default in both `CMakeLists.txt`); otherwise the wireless chip and LED do not work. For an original Pico W, configure with `-DPICO_BOARD=pico_w`. (Older course Lab projects use `pico2`, which has no wireless chip; do not copy that setting.)
 - Use course-provided code as is; do not rewrite it:
   - VGA driver (the `vga16_graphics` files and their `.pio` files), used for drawing on core 1.
   - Protothreads header (the course version, `pt_cornell_rp2040_*.h`).
@@ -181,11 +181,23 @@ The full breadboard wiring diagram (with numbered wires and positions) is in a s
 
 | Item | Setting |
 | --- | --- |
-| Topology | The server runs a WiFi AP and the client connects to it. No campus network |
-| SSID / password | `skisim` / `skisim-5730` (defined in one config header) |
-| IP | Server `192.168.4.1`; client uses static IP `192.168.4.2` (no DHCP server needed) |
+| Topology | Default: the server runs a WiFi AP and the client connects to it. Recommended: both join an external hotspot (phone or travel router), see below. No campus network |
+| SSID / password | Built-in AP: `skisim` / `skisim-5730` (in `protocol.h`). External hotspot: set in the git-ignored `wifi_local.h` |
+| IP | Static on both ends, no DHCP. Built-in AP: server `192.168.4.1`, client `192.168.4.2`. External hotspot: set in `wifi_local.h` (iPhone example: `172.20.10.11` / `172.20.10.12`) |
 | Ports | Data `4210` (client → server); ping `4211` (both directions) |
 | Power saving | Disabled on both ends (`cyw43_wifi_pm` set to no power saving); this is the largest source of latency |
+
+**External hotspot (recommended).** With the server Pico running the AP, the
+link kept dropping: the board's wireless chip stalled (`[CYW43] STALL`,
+`ioctl timeout`) and the screen showed BOARD LOST for 20-70% of the time.
+We ruled out distance, power, the WiFi password, firmware version, the
+server build, and Pico W versus Pico 2 W. With both Picos joined to an iPhone
+hotspot instead, a 3-minute test had no drops and no chip errors.
+To use it, copy `board/shared/wifi_local.example.h` to
+`board/shared/wifi_local.h`, fill in the hotspot name, password and two free
+static IPs, then rebuild both server and board. Delete `wifi_local.h` to go
+back to the built-in AP. On an iPhone, turn on "Maximize Compatibility" so
+the hotspot uses 2.4 GHz.
 
 Data packet, little-endian, `__attribute__((packed))`, defined in the shared header `protocol.h`:
 

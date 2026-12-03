@@ -95,7 +95,7 @@ int main(void) {
 
     if (net_ap_init() != 0 || sensor_source_init() != 0) {
         while (true) {
-            printf("[server] network init failed, check PICO_BOARD=pico_w\n");
+            printf("[server] network init failed, check PICO_BOARD (pico2_w or pico_w)\n");
             sleep_ms(1000);
         }
     }
