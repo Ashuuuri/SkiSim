@@ -62,13 +62,14 @@ static const char *link_status_name(int status) {
     }
 }
 
-// Give the station interface its static address. With LWIP_DHCP=0 the
+// Give the station interface its static address (from protocol.h, or
+// wifi_local.h for an external hotspot). With LWIP_DHCP=0 the
 // driver leaves it at 0.0.0.0, and the link never reports "up" until set.
 static void set_static_ip(void) {
     ip4_addr_t ip, mask, gw;
     ip4addr_aton(SKI_CLIENT_IP, &ip);
     ip4addr_aton(SKI_NETMASK, &mask);
-    ip4addr_aton(SKI_SERVER_IP, &gw);
+    ip4addr_aton(SKI_GATEWAY_IP, &gw);
 
     cyw43_arch_lwip_begin();
     netif_set_addr(&cyw43_state.netif[CYW43_ITF_STA], &ip, &mask, &gw);
@@ -168,7 +169,8 @@ void net_client_poll(void) {
             // Applied after every join, since joining can restore the default.
             cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
 #endif
-            printf("[net] connected: IP %s, server %s, power save %s\n",
+            printf("[net] connected to \"%s\" (%s): IP %s, server %s, power save %s\n",
+                   SKI_WIFI_SSID, SKI_WIFI_EXTERNAL_AP ? "external hotspot" : "server AP",
                    SKI_CLIENT_IP, SKI_SERVER_IP,
                    SKI_WIFI_POWERSAVE_OFF ? "off" : "on");
         }
@@ -203,6 +205,15 @@ void net_client_poll(void) {
 
 bool net_client_is_connected(void) {
     return connected;
+}
+
+int net_client_rssi(void) {
+    if (!connected) return 0;
+    int32_t rssi = 0;
+    cyw43_arch_lwip_begin();
+    int err = cyw43_wifi_get_rssi(&cyw43_state, &rssi);
+    cyw43_arch_lwip_end();
+    return err ? 0 : (int)rssi;
 }
 
 bool net_client_send(const void *data, uint16_t len) {

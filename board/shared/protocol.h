@@ -6,15 +6,41 @@
 #include <stdint.h>
 
 // ---------------------------------------------------------------------------
-// WiFi access point (run by the server)
+// WiFi network
+//
+// Two modes:
+//  - Built-in AP (default): the server Pico runs its own access point and
+//    the board joins it.
+//  - External hotspot: both Picos join a phone hotspot or travel router.
+//    Much more stable in our tests (no drops in 3 min, versus many with the
+//    built-in AP). Turn it on by creating wifi_local.h next to this file;
+//    copy wifi_local.example.h. wifi_local.h is git-ignored so the hotspot
+//    password never reaches the repo.
 // ---------------------------------------------------------------------------
-#define SKI_WIFI_SSID      "skisim"
-#define SKI_WIFI_PASSWORD  "skisim-5730"   // WPA2 needs at least 8 characters
+#if __has_include("wifi_local.h")
+#include "wifi_local.h"
+#endif
 
-// Static addressing; the server runs no DHCP server.
-#define SKI_SERVER_IP      "192.168.4.1"
-#define SKI_CLIENT_IP      "192.168.4.2"
-#define SKI_NETMASK        "255.255.255.0"
+#ifndef SKI_WIFI_EXTERNAL_AP
+#define SKI_WIFI_EXTERNAL_AP 0
+#endif
+
+#if SKI_WIFI_EXTERNAL_AP
+  #if !defined(SKI_WIFI_SSID) || !defined(SKI_WIFI_PASSWORD) || \
+      !defined(SKI_SERVER_IP) || !defined(SKI_CLIENT_IP) ||    \
+      !defined(SKI_NETMASK)   || !defined(SKI_GATEWAY_IP)
+    #error "wifi_local.h must define SSID, password, both IPs, netmask and gateway"
+  #endif
+#else
+  #define SKI_WIFI_SSID      "skisim"
+  #define SKI_WIFI_PASSWORD  "skisim-5730"   // WPA2 needs at least 8 characters
+
+  // Static addressing; the server runs no DHCP server.
+  #define SKI_SERVER_IP      "192.168.4.1"
+  #define SKI_CLIENT_IP      "192.168.4.2"
+  #define SKI_NETMASK        "255.255.255.0"
+  #define SKI_GATEWAY_IP     SKI_SERVER_IP
+#endif
 
 // UDP ports
 #define SKI_PORT_DATA      4210   // client -> server, sensor packets

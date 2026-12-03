@@ -118,7 +118,7 @@ The full breadboard wiring diagram (with numbered wires and positions) is in a s
 ## 4. Software Environment
 
 - C, Raspberry Pi Pico SDK, CMake.
-- `PICO_BOARD=pico_w` for both server and client; otherwise the wireless chip and LED do not work. (Older course Lab projects use `pico2`; do not copy that setting.)
+- `PICO_BOARD=pico2_w` for both server and client (the default in both `CMakeLists.txt`); otherwise the wireless chip and LED do not work. For an original Pico W, configure with `-DPICO_BOARD=pico_w`. (Older course Lab projects use `pico2`, which has no wireless chip; do not copy that setting.)
 - Use course-provided code as is; do not rewrite it:
   - VGA driver (the `vga16_graphics` files and their `.pio` files), used for drawing on core 1.
   - Protothreads header (the course version, `pt_cornell_rp2040_*.h`).
@@ -181,11 +181,23 @@ The full breadboard wiring diagram (with numbered wires and positions) is in a s
 
 | Item | Setting |
 | --- | --- |
-| Topology | The server runs a WiFi AP and the client connects to it. No campus network |
-| SSID / password | `skisim` / `skisim-5730` (defined in one config header) |
-| IP | Server `192.168.4.1`; client uses static IP `192.168.4.2` (no DHCP server needed) |
+| Topology | Default: the server runs a WiFi AP and the client connects to it. Recommended: both join an external hotspot (phone or travel router), see below. No campus network |
+| SSID / password | Built-in AP: `skisim` / `skisim-5730` (in `protocol.h`). External hotspot: set in the git-ignored `wifi_local.h` |
+| IP | Static on both ends, no DHCP. Built-in AP: server `192.168.4.1`, client `192.168.4.2`. External hotspot: set in `wifi_local.h` (iPhone example: `172.20.10.11` / `172.20.10.12`) |
 | Ports | Data `4210` (client → server); ping `4211` (both directions) |
 | Power saving | Disabled on both ends (`cyw43_wifi_pm` set to no power saving); this is the largest source of latency |
+
+**External hotspot (recommended).** With the server Pico running the AP, the
+link kept dropping: the board's wireless chip stalled (`[CYW43] STALL`,
+`ioctl timeout`) and the screen showed BOARD LOST for 20-70% of the time.
+We ruled out distance, power, the WiFi password, firmware version, the
+server build, and Pico W versus Pico 2 W. With both Picos joined to an iPhone
+hotspot instead, a 3-minute test had no drops and no chip errors.
+To use it, copy `board/shared/wifi_local.example.h` to
+`board/shared/wifi_local.h`, fill in the hotspot name, password and two free
+static IPs, then rebuild both server and board. Delete `wifi_local.h` to go
+back to the built-in AP. On an iPhone, turn on "Maximize Compatibility" so
+the hotspot uses 2.4 GHz.
 
 Data packet, little-endian, `__attribute__((packed))`, defined in the shared header `protocol.h`:
 
@@ -285,7 +297,7 @@ Rules:
 
 ## 9. Known Limitations and Notes
 
-- **Server RAM will be tight**: the RP2040 has only 264 KB. One 16-color 640×480 frame buffer is 153.6 KB. The course VGA driver (`vga16_graphics_v3.c`) defaults to double buffering (`DOUBLE_BUFFER_60`, about 307 KB), which does not fit on the RP2040 at all. **Change it to `DOUBLE_BUFFER_NONE`**; this is the only edit allowed to course files. That leaves about 110 KB for lwIP, both cores' stacks, and game state. The cost is possible tearing or flicker, since drawing happens on the displayed buffer; reduce it by redrawing only regions that changed. Phase 1 has no VGA so this is not an issue; the risk appears at Phase 2 Step 8 when VGA is added. Check with `arm-none-eabi-size` after every build. Measured at step 8a: static RAM ends at `0x2002C37C` (about 181 KB used including the 153.6 KB frame buffer), leaving about 78 KB of heap. If RAM still runs out or flicker is unacceptable, the fallback is to switch the server to a Pico 2 W (RP2350) with the same pins and architecture. Do not lower the resolution to save RAM without first confirming with the user.
+- **Server RAM and frame buffers.** One 16-color 640×480 frame buffer is 153.6 KB. On the Pico W (RP2040, 264 KB) only one fits, so the course VGA driver (`vga16_graphics_v3.c`) had to run with `DOUBLE_BUFFER_NONE` and the renderer redrew only changed areas. The server now runs on a Pico 2 W (RP2350, 520 KB), so the driver uses `DOUBLE_BUFFER_30` (the buffer mode is the only edit allowed to course files): `render.c` redraws the whole screen into the back buffer every frame, which lets the camera move, the run curve, and the snow stream past. A frame takes 12-15 ms of the 33 ms available at 30 fps; the server prints `[render] ... draw avg/max` every 5 s. Static RAM is about 343 KB. To run the server on a Pico W again, switch the driver back to `DOUBLE_BUFFER_NONE` and use the older dirty-area renderer from git history (commit `e264223`).
 - **On the client, the top + rail is battery positive (about 4.5 V)**. The MPU6050 VCC must go to the Pico's 3V3 (pin 36).
 - Turn off the battery holder switch before plugging in USB to flash.
 - Before changing the system clock, confirm WiFi still works; the wireless chip's interface clock is divided down from the system clock. The server runs at 150 MHz (Section 4) and WiFi was confirmed working at that clock (the `skisim` AP is visible). If WiFi ever fails at 150 MHz, first try `CYW43_PIO_CLOCK_DIV_INT=3` as a compile definition on the server target.

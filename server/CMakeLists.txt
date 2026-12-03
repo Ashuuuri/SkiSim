@@ -12,8 +12,9 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
-# Pico W (RP2040 + CYW43439). Without this the wireless chip and LED do not work.
-set(PICO_BOARD pico_w CACHE STRING "Board type")
+# Pico 2 W (RP2350 + CYW43439). Without this the wireless chip and LED do not work.
+# For an original Pico W, configure with -DPICO_BOARD=pico_w.
+set(PICO_BOARD pico2_w CACHE STRING "Board type")
 
 cmake_minimum_required(VERSION 3.13)
 
@@ -57,9 +58,8 @@ pico_generate_pio_header(skisim_server ${CMAKE_CURRENT_LIST_DIR}/lib/vsync.pio)
 pico_generate_pio_header(skisim_server ${CMAKE_CURRENT_LIST_DIR}/lib/rgb.pio)
 
 # The course VGA driver's PIO timing assumes a 150 MHz system clock
-# (hsync/vsync divide by 6 for 25 MHz). Start the RP2040 at 150 MHz.
-# The SDK supports up to 200 MHz on the RP2040 with the default wireless
-# chip clock divider, so WiFi is expected to keep working; confirm on hardware.
+# (hsync/vsync divide by 6 for 25 MHz). 150 MHz is the RP2350 default; on a
+# Pico W (RP2040) this also raises the clock from 125 to 150 MHz.
 target_compile_definitions(skisim_server PRIVATE
     SYS_CLK_KHZ=150000
     CYW43_PIO_CLOCK_DIV_INT=3   # WiFi chip bus at 150 MHz / 3 = 50 MHz PIO clock (the 125 MHz default gives 62.5): well inside spec

@@ -20,4 +20,8 @@ bool net_client_is_connected(void);
 // accepted it (not a delivery guarantee). Does nothing while disconnected.
 bool net_client_send(const void *data, uint16_t len);
 
+// Signal strength of the link to the AP in dBm, or 0 if not connected or
+// the chip did not answer.
+int net_client_rssi(void);
+
 #endif // SKISIM_NET_CLIENT_H

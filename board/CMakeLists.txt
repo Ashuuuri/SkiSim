@@ -12,8 +12,9 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
-# Pico W (RP2040 + CYW43439). Without this the wireless chip and LED do not work.
-set(PICO_BOARD pico_w CACHE STRING "Board type")
+# Pico 2 W (RP2350 + CYW43439). Without this the wireless chip and LED do not work.
+# For an original Pico W, configure with -DPICO_BOARD=pico_w.
+set(PICO_BOARD pico2_w CACHE STRING "Board type")
 
 cmake_minimum_required(VERSION 3.13)
 
