@@ -5,6 +5,7 @@
 typedef struct {
     float gravity[3], velocity, height, peak, low;
     float gyro_bias[3], accel_bias, still_seconds;
+    float down_seconds;             // time since the "down" half was detected
     bool still;
     bool have_gravity, down, active;
 } squat_t;

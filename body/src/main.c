@@ -42,6 +42,20 @@ static void send_complete(uint32_t id) {
     if (p) { pbuf_take(p, &msg, sizeof msg); udp_sendto(pcb, p, &server, BODY_PORT); pbuf_free(p); }
     cyw43_arch_lwip_end();
 }
+static int16_t to_mm(float m) {
+    float mm = m * 1000.0f;
+    return (int16_t)(mm > 32000 ? 32000 : (mm < -32000 ? -32000 : mm));
+}
+static void send_status(uint32_t id, const squat_t *s, bool imu_ok) {
+    body_status_t st = {BODY_MAGIC, BODY_VERSION, BODY_STATUS,
+                        (uint8_t)((s->active ? BODY_FLAG_ACTIVE : 0) | (s->down ? BODY_FLAG_DOWN : 0) |
+                                  (imu_ok ? BODY_FLAG_IMU_OK : 0)),
+                        0, id, to_mm(s->height), to_mm(s->peak), to_mm(s->low), 0};
+    cyw43_arch_lwip_begin();
+    struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, sizeof st, PBUF_RAM);
+    if (p) { pbuf_take(p, &st, sizeof st); udp_sendto(pcb, p, &server, BODY_PORT); pbuf_free(p); }
+    cyw43_arch_lwip_end();
+}
 int main(void) {
     stdio_init_all();
     sleep_ms(1500);
@@ -64,6 +78,7 @@ int main(void) {
     absolute_time_t next_sample = get_absolute_time(), next_retry = get_absolute_time();
     absolute_time_t next_join = get_absolute_time(), next_log = get_absolute_time();
     absolute_time_t next_blink = get_absolute_time();
+    absolute_time_t next_status = get_absolute_time();
     bool led_on = false;
     uint32_t previous_us = time_us_32();
     int read_errors = 0;
@@ -80,6 +95,18 @@ int main(void) {
             cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, led_on);
             next_blink = make_timeout_time_ms(link == CYW43_LINK_UP ? BLINK_SLOW_MS : BLINK_FAST_MS);
         }
+        // Power saving off after every join (joining can restore it), as on
+        // the board and server: with it on, the radio sleeps and packets
+        // arrive in bursts, so the server sees the body as disconnected.
+        static int last_link = -1;
+        if (link == CYW43_LINK_UP && last_link != CYW43_LINK_UP) {
+#if SKI_WIFI_POWERSAVE_OFF
+            cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
+#endif
+            printf("[body] WiFi up, power save %s\n", SKI_WIFI_POWERSAVE_OFF ? "off" : "on");
+        }
+        if (link != CYW43_LINK_UP && last_link == CYW43_LINK_UP) printf("[body] WiFi lost (%d)\n", link);
+        last_link = link;
         if (link != CYW43_LINK_UP && time_reached(next_join)) {
             cyw43_arch_wifi_connect_async(SKI_WIFI_SSID, SKI_WIFI_PASSWORD, CYW43_AUTH_WPA2_AES_PSK);
             next_join = make_timeout_time_ms(10000);
@@ -122,6 +149,10 @@ int main(void) {
                 bool was_active = squat.active; squat_init(&squat);
                 if (was_active) squat_start(&squat);
             }
+        }
+        if (link == CYW43_LINK_UP && time_reached(next_status)) {
+            send_status(task, &squat, imu_ok);
+            next_status = make_timeout_time_ms(BODY_STATUS_EVERY_MS);
         }
         if (time_reached(next_log)) {
             printf("[body] link=%d active=%d down=%d h=%.3f v=%.3f\n", link, squat.active, squat.down, (double)squat.height, (double)squat.velocity);

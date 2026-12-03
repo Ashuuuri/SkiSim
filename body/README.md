@@ -8,8 +8,9 @@ Verify the actual wiring and common ground before powering the sensor.
 
 Build `skisim_body` using the Pico SDK, then flash the resulting UF2. Flash the
 updated `skisim_server` to the server Pico. Hitting an obstacle starts a body
-task and stops the skier until the IMU detects a descent of more than 40 cm
-followed by an ascent of more than 40 cm. On the body console watch
+task and stops the skier until the IMU detects a descent of more than
+`BODY_SQUAT_M` (20 cm, in `server/src/body_protocol.h`) followed by an
+ascent of the same. On the body console watch
 the link status, `active`, `down`, estimated height (`h`, metres) and velocity
 (`v`, metres/second). Start and completion packets are retransmitted; the
 server acknowledges completion, and only one task can be pending at a time.
@@ -20,7 +21,8 @@ without a server task. Starting a task resets both estimates to zero; IMU error
 reinitialisation also resets the estimates.
 
 This is an experimental IMU-only estimate, not validated on hardware. The
-40 cm thresholds, gravity correction and velocity damping in `src/squat.c`
+20 cm threshold, gravity correction, velocity leak, clamps and the
+6 s down-phase timeout in `src/squat.c`
 are initial tuning values, not guaranteed physical distances. Bias, sensor
 orientation error and initial movement can cause drift, missed actions, or
 false detections, especially over long waits. There is no timeout or task

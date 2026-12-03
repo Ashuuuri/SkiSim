@@ -23,6 +23,12 @@ typedef struct {
     fix15    angle;       // board tilt, degrees (raw, before calibration)
     fix15    zero;        // angle taken as level
     uint32_t pkt_per_s;
+    // squat estimate from the waist unit, shown while a crash waits for it
+    bool     body_live;   // the waist unit is sending
+    bool     body_down;   // the "down" half is done
+    float    body_h;      // metres, relative to where the squat task started
+    float    body_peak;   // highest point before going down
+    float    body_low;    // lowest point after going down
 } render_frame_t;
 
 // Call once on core 0 before launching core 1.

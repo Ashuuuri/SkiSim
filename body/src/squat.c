@@ -1,14 +1,26 @@
 // Experimental short-term inertial displacement estimate; tune with recordings.
 #include "squat.h"
+#include "body_protocol.h"
 #include <math.h>
 #include <string.h>
 #define G 9.80665f
 #define RAD_PER_DEG 0.01745329252f
-// One recovery requires more than 40 cm down, then more than 40 cm up.
-#define DOWN_METRES 0.40f
-#define UP_METRES 0.40f
-// Damping limits drift but also reduces the estimated displacement.
-#define VELOCITY_DAMPING_PER_SECOND 0.98f
+// One recovery requires more than BODY_SQUAT_M down, then as much back up.
+#define DOWN_METRES BODY_SQUAT_M
+#define UP_METRES BODY_SQUAT_M
+// Velocity leaks towards zero while moving, so an acceleration error cannot
+// build up into an ever-growing drift (it once reached -240 m and the task
+// could never finish). A squat takes about a second each way, so a 1.5 s
+// time constant keeps most of the real movement. This also makes the
+// estimate read low, which BODY_SQUAT_M allows for.
+#define VELOCITY_LEAK_S 1.5f
+// Limits no real squat reaches: anything beyond is drift, so clamp it.
+#define MAX_SPEED_M_S 2.5f
+#define MAX_HEIGHT_M 1.5f
+// A jolt above this is a bump or a sensor glitch, not a squat: skip it.
+#define MAX_ACCEL_G 3.0f
+// If the "up" half does not come within this time, start the squat over.
+#define DOWN_TIMEOUT_S 6.0f
 #define GRAVITY_CORRECTION_PER_SECOND 0.35f
 // Initial tuning values: a quiet sensor near 1g for 0.5s is treated as still.
 // Slow, constant-speed motion can look still to an IMU; verify on hardware.
@@ -21,6 +33,7 @@ void squat_start(squat_t *s) {
     // Start a new task with zero relative height and velocity.
     s->velocity = s->height = s->peak = s->low = 0;
     s->down = false;
+    s->down_seconds = 0;
     s->active = true;
 }
 bool squat_update(squat_t *s, const mpu6050_raw_t *r, float dt) {
@@ -30,7 +43,7 @@ bool squat_update(squat_t *s, const mpu6050_raw_t *r, float dt) {
                   r->gy / 131.0f * RAD_PER_DEG,
                   r->gz / 131.0f * RAD_PER_DEG};
     float mag = sqrtf(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
-    if (mag < 0.1f || dt <= 0 || dt > 0.05f) return false;
+    if (mag < 0.1f || mag > MAX_ACCEL_G || dt <= 0 || dt > 0.05f) return false;
 
     // Learn the sensor's zero offsets only after a quiet interval. This does
     // not require the user to stand still before starting a task.
@@ -78,8 +91,12 @@ bool squat_update(squat_t *s, const mpu6050_raw_t *r, float dt) {
         // A stationary sensor has zero velocity; freeze height during rest.
         s->velocity = 0.0f;
     } else {
-        s->velocity = (old_v + vertical*dt)*powf(VELOCITY_DAMPING_PER_SECOND, dt);
+        s->velocity = (old_v + vertical*dt) * expf(-dt / VELOCITY_LEAK_S);
+        if (s->velocity >  MAX_SPEED_M_S) s->velocity =  MAX_SPEED_M_S;
+        if (s->velocity < -MAX_SPEED_M_S) s->velocity = -MAX_SPEED_M_S;
         s->height += (old_v+s->velocity)*0.5f*dt;
+        if (s->height >  MAX_HEIGHT_M) s->height =  MAX_HEIGHT_M;
+        if (s->height < -MAX_HEIGHT_M) s->height = -MAX_HEIGHT_M;
     }
 
     // Always estimate height for monitoring; only detect squats during a task.
@@ -89,8 +106,14 @@ bool squat_update(squat_t *s, const mpu6050_raw_t *r, float dt) {
     // an upward movement from the lowest point; report completion only once.
     if (!s->down) {
         if (s->height > s->peak) s->peak = s->height;
-        if (s->peak-s->height > DOWN_METRES) { s->down = true; s->low = s->height; }
+        if (s->peak-s->height > DOWN_METRES) { s->down = true; s->low = s->height; s->down_seconds = 0; }
     } else {
+        s->down_seconds += dt;
+        if (s->down_seconds > DOWN_TIMEOUT_S) {      // never came back up: start over
+            s->down = false;
+            s->peak = s->height;
+            return false;
+        }
         if (s->height < s->low) s->low = s->height;
         if (s->height-s->low > UP_METRES) { s->active = false; return true; }
     }

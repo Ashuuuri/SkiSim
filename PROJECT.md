@@ -327,7 +327,8 @@ Rules:
 
 The server starts a body exercise over UDP port 4212 on every obstacle crash.
 The skier stays down and the run timer is paused until the matching task is
-completed. The body detects more than 40 cm down and then more than 40 cm up;
+completed. The body detects more than 20 cm down and then more than 20 cm up
+(`BODY_SQUAT_M`; lowered from 40 cm because the IMU estimate reads low);
 its single-IMU displacement estimate is experimental and needs hardware tests.
 START and COMPLETE are retried, and ACKs prevent duplicate completion events.
 With the built-in AP, the body uses 192.168.4.3. For an external hotspot set
@@ -337,7 +338,7 @@ body unit leaves the skier waiting; there is no automatic bypass.
 
 Hardware check: flash both current Pico 2 W builds, join the same network,
 start a run and hit a rock. Confirm the skier stays down and the server starts
-a body task. A movement under 40 cm should not complete it; after more than
-40 cm down and up, check the server reports recovery and skiing resumes. Try
+a body task. A movement under 20 cm should not complete it; after more than
+20 cm down and up, check the server reports recovery and skiing resumes. Try
 disconnecting/reconnecting body during the wait. Actual accuracy, false
 positives and missed detections must be measured with the waist-mounted IMU.

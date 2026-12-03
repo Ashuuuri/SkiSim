@@ -117,6 +117,7 @@ int main(void) {
 
     while (true) {
         body_link_poll();
+        body_link_report_gaps();
         uint32_t body_done;
         if (body_link_take_completed(&body_done)) {
             game_body_completed();
@@ -204,6 +205,13 @@ int main(void) {
             fr.angle     = s.angle;
             fr.zero      = float2fix15(zero_deg);
             fr.pkt_per_s = board_pkt_per_s;
+            body_status_view_t bs;
+            body_link_status(&bs);
+            fr.body_live = bs.live && bs.imu_ok;
+            fr.body_down = bs.for_task && bs.down;
+            fr.body_h    = bs.for_task ? bs.height_m : 0;
+            fr.body_peak = bs.for_task ? bs.peak_m : 0;
+            fr.body_low  = bs.for_task ? bs.low_m : 0;
             render_publish(&fr);
         }
 

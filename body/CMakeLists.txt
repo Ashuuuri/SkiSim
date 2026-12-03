@@ -14,7 +14,7 @@ endif()
 # ====================================================================================
 cmake_minimum_required(VERSION 3.13)
 set(PICO_BOARD pico2_w CACHE STRING "Board type")
-include(${CMAKE_CURRENT_LIST_DIR}/../pico_sdk_import.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/pico_sdk_import.cmake)
 project(skisim_body C CXX ASM)
 pico_sdk_init()
 add_executable(skisim_body src/main.c src/squat.c ../board/shared/mpu6050.c)

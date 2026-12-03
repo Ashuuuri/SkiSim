@@ -39,6 +39,7 @@
 #include "vga16_graphics_v3.h"
 #include "audio.h"
 #include "config.h"
+#include "body_protocol.h"
 
 // Screen layout
 #define SCR_W        640
@@ -953,6 +954,44 @@ static void draw_map(void) {
     tri(rx, ry - 7, rx - 5, ry + 5, rx + 5, ry + 5, RED);            // you are here
 }
 
+// While a crash waits for the waist unit: how far down, then how far back up,
+// against the target (BODY_SQUAT_M), so the player can see why a squat did
+// not count.
+#define SQUAT_TARGET_M BODY_SQUAT_M
+static void draw_squat_meter(uint32_t frame) {
+    int x = 190, y = 90, w = 260, h = 78;
+    card(x, y, w, h, 14, CARD);
+    if (!f.body_live) {
+        label_c(&F_SMALL, 320, y + 14, "SQUAT TO GET UP", RED, -1, -1, 1);
+        label_c(&F_TEXT, 320, y + 34, (frame / 15) & 1 ? "Waist sensor not connected" : "", INK_SOFT, -1, -1, 1);
+        return;
+    }
+    bool down = f.body_down;
+    // phase 1: depth below the highest point; phase 2: rise above the lowest
+    float amount = down ? f.body_h - f.body_low : f.body_peak - f.body_h;
+    if (amount < 0) amount = 0;
+    int cm = (int)(amount * 100.0f + 0.5f);
+    char line[40];
+    label(&F_SMALL, x + 14, y + 10, down ? "2  NOW STAND UP" : "1  SQUAT DOWN", down ? MED_GREEN : RED, -1, -1, 1);
+    snprintf(line, sizeof line, "%d / %d cm", cm, (int)(SQUAT_TARGET_M * 100));
+    label(&F_SMALL, x + w - 14 - text_w(&F_SMALL, line, 1), y + 10, line, INK, -1, -1, 1);
+
+    // bar: full width = 1.5 x the target, with the target marked
+    int bx = x + 14, bw = w - 28, by = y + 30, bh = 16;
+    float full = SQUAT_TARGET_M * 1.5f;
+    int fill = (int)(bw * (amount > full ? 1.0f : amount / full));
+    int target_x = bx + (int)(bw / 1.5f);
+    round_rect(bx, by, bw, bh, 6, MIX(WHITE, BLUE, 1));
+    if (fill > 4) round_rect(bx, by, fill, bh, 6, amount >= SQUAT_TARGET_M ? MED_GREEN : (down ? GREEN : ORANGE));
+    rect(target_x, by - 4, 2, bh + 8, INK);
+    snprintf(line, sizeof line, "%d", (int)(SQUAT_TARGET_M * 100 + 0.5f));
+    label(&F_SMALL, target_x - 8, by + bh + 6, line, INK, -1, -1, 1);
+
+    // the raw relative height, for checking the sensor
+    snprintf(line, sizeof line, "h %+d cm", (int)(f.body_h * 100.0f));
+    label(&F_SMALL, bx, by + bh + 6, line, INK_SOFT, -1, -1, 1);
+}
+
 static void draw_hud(uint32_t frame) {
     clip_from(0);
     const game_view_t *g = &f.game;
@@ -981,10 +1020,7 @@ static void draw_hud(uint32_t frame) {
     // toast under the pips: gate passed, missed, or crash
     bool ev = g->state == GS_RUN && g->last_event && g->run_ms - g->last_event_ms < 1200;
     if (g->state == GS_RUN && g->waiting_body) {
-        const char *msg = "SQUAT 40 CM THEN STAND";
-        int w = text_w(&F_SMALL, msg, 1) + 24;
-        card(320 - w / 2, 88, w, 20, 10, RED);
-        label_c(&F_SMALL, 320, 94, msg, WHITE, -1, -1, 1);
+        draw_squat_meter(frame);
     } else if (ev && (g->last_event == GAME_EV_GATE || g->last_event == GAME_EV_MISS ||
                g->last_event == GAME_EV_CRASH)) {
         const char *msg = g->last_event == GAME_EV_GATE ? "NICE GATE  +10" :
