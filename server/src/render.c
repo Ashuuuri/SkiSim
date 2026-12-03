@@ -94,29 +94,30 @@
 #define PINE_SHADE   MIX(DARK_GREEN, BLACK, 1)
 #define PINE_SNOW    WHITE
 #define PINE_SNOW_SH MIX(LIGHT_PINK, BLUE, 1)
-// Obstacles and the chairlift
+// Obstacles
 #define ROCK_SUN     MIX(BLACK, LIGHT_PINK, 3)
 #define ROCK_MID     MIX(BLACK, LIGHT_PINK, 2)
 #define ROCK_SHADE   MIX(BLACK, PINK, 1)
-#define LIFT_STEEL   MIX(BLACK, LIGHT_PINK, 1)
-#define LIFT_STEEL_LIT MIX(BLACK, LIGHT_PINK, 3)
 // Rider
-#define JACKET       MIX(LIGHT_BLUE, CYAN, 1)
-#define JACKET_SH    MIX(BLUE, DARK_BLUE, 1)
-#define JACKET_BAND  MIX(DARK_BLUE, BLACK, 1)
-#define PANTS        MIX(BLACK, LIGHT_PINK, 1)
-#define PANTS_SH     MIX(BLACK, PINK, 1)
+#define JACKET       RED
+#define JACKET_SH    MIX(RED, BLACK, 1)
+#define JACKET_BAND  WHITE
+#define PANTS        MIX(BLACK, DARK_BLUE, 2)
+#define PANTS_SH     BLACK
 #define BOOT         BLACK
 #define GLOVE        BLACK
-#define PACK         DARK_ORANGE
-#define PACK_SH      MIX(DARK_ORANGE, RED, 2)
+#define PACK         MIX(BLACK, LIGHT_PINK, 2)
+#define PACK_SH      MIX(BLACK, LIGHT_PINK, 1)
 #define HELMET       WHITE
 #define HELMET_SH    MIX(LIGHT_PINK, BLUE, 1)
-#define STRAP        ORANGE
+#define STRAP        RED
 #define BOARD_TOP    MIX(RED, DARK_ORANGE, 2)
 // HUD
 #define CARD         WHITE
+#define CARD_SHADOW  MIX(LIGHT_PINK, BLUE, 2)
+#define CARD_LINE    MIX(WHITE, BLUE, 2)
 #define INK          DARK_BLUE
+#define INK_SOFT     BLUE
 
 // ---------------------------------------------------------------------------
 // Snapshot hand-over from core 0
@@ -271,12 +272,6 @@ static void round_rect(int x, int y, int w, int h, int r, int tone) {
     disc(x + w - r - 1, y + h - r - 1, r, tone);
 }
 
-static void text(int x, int y, const char *s, char fg, char bg) {
-    drawTextVGA437((short)(x & ~1), (short)y, (char *)s, fg, bg);        // 8x16
-}
-static void big_text(int x, int y, const char *s, char fg, char bg) {
-    drawTextGrotesk32((short)(x & ~1), (short)y, (char *)s, fg, bg);     // 16x32
-}
 
 static float maxf(float a, float b) { return a > b ? a : b; }
 
@@ -427,7 +422,7 @@ static void draw_scenery(void) {
         }
     }
 
-    // the valley far below: hazy snowfields, forest, a village with a lift
+    // the valley far below: hazy snowfields, forest, a village
     // valley floor in the evening shade: bluer and flatter than the run
     for (int y = HORIZON + 1; y < HORIZON + VALLEY_H; y++)
         put_tone(y, 0, SCR_W - 1, y < HORIZON + 30 ? MIX(LIGHT_PINK, BLUE, 2) : MIX(LIGHT_PINK, BLUE, 1));
@@ -457,15 +452,6 @@ static void draw_scenery(void) {
         float x = scroll_x(houses[i][0], 1.0f);
         if (x < -30 || x > SCR_W + 30) continue;
         chalet(x, HORIZON + houses[i][1], houses[i][2] / 10.0f);
-    }
-    // a chairlift line climbing out of the village
-    float lx0 = scroll_x(160, 1.0f), lx1 = lx0 + 150;
-    if (lx0 > -200 && lx0 < SCR_W + 60) {
-        thick(lx0, HORIZON + 22, lx1, HORIZON - 30, 1, BLACK);
-        for (int i = 0; i <= 3; i++) {
-            float t = i / 3.0f, x = lx0 + (lx1 - lx0) * t, y = HORIZON + 22 - 52 * t;
-            rect((int)x, (int)y, 2, (int)(10 - 3 * t) + 4, MIX(BLACK, LIGHT_PINK, 2));
-        }
     }
 }
 
@@ -592,28 +578,7 @@ static void snowman(float sx, float sy, float w) {
     rect((int)(sx - r2 * 0.7f), (int)(c2 - r2 * 0.95f), (int)(r2 * 1.4f), (int)maxf(1, w * 0.12f), RED);
 }
 
-// Chairlift tower beside the run: a steel mast with a crossbar
-static void lift_tower(float sx, float sy, float k, float *tx, float *ty) {
-    float H = 260 * k, w = maxf(1, 7 * k);
-    ellipse((int)(sx + 14 * k), (int)sy, (int)maxf(2, 20 * k), (int)maxf(1, 4 * k), SHADOW);
-    rect((int)(sx - w / 2), (int)(sy - H), (int)w, (int)H, LIFT_STEEL);
-    rect((int)(sx - w / 2), (int)(sy - H), (int)maxf(1, w / 2), (int)H, LIFT_STEEL_LIT);
-    rect((int)(sx - 40 * k), (int)(sy - H), (int)maxf(2, 80 * k), (int)maxf(1, 5 * k), LIFT_STEEL);
-    *tx = sx; *ty = sy - H;
-}
-
-// A chair hanging from the cable, with two riders in bright jackets
-static void chair(float x, float y, float k, int jacket) {
-    float hang = 26 * k;
-    thick(x, y, x, y + hang, maxf(1, 2 * k), BLACK);
-    rect((int)(x - 12 * k), (int)(y + hang), (int)maxf(2, 24 * k), (int)maxf(1, 4 * k), LIFT_STEEL);
-    disc((int)(x - 6 * k), (int)(y + hang - 6 * k), (int)maxf(1, 5 * k), jacket);
-    disc((int)(x + 6 * k), (int)(y + hang - 6 * k), (int)maxf(1, 5 * k), BLUE);
-    disc((int)(x - 6 * k), (int)(y + hang - 13 * k), (int)maxf(1, 3 * k), WHITE);
-    disc((int)(x + 6 * k), (int)(y + hang - 13 * k), (int)maxf(1, 3 * k), YELLOW);
-}
-
-static void draw_obj(const game_obj_t *o, float *tx, float *ty) {
+static void draw_obj(const game_obj_t *o) {
     float sx, sy, k;
     switch (o->kind) {
     case OBJ_DOT:                      // ruts in the snow streaming past
@@ -641,11 +606,6 @@ static void draw_obj(const game_obj_t *o, float *tx, float *ty) {
         break;
     }
 
-    case OBJ_LIFT:
-        if (!project(o->x, o->z, &sx, &sy, &k)) return;
-        lift_tower(sx, sy, k, tx, ty);
-        break;
-
     case OBJ_GATE: {                   // pass between the two flags
         int cloth = o->variant ? BLUE : RED;
         int cloth_sh = o->variant ? MIX(BLUE, DARK_BLUE, 2) : MIX(RED, BLACK, 1);
@@ -659,9 +619,8 @@ static void draw_obj(const game_obj_t *o, float *tx, float *ty) {
     }
 }
 
-// Far to near, each cut off where a nearer crest hides it. Chairlift towers
-// are joined by their cable, with chairs gliding along it.
-static void draw_objects(uint32_t frame) {
+// Far to near, each cut off where a nearer crest hides it.
+static void draw_objects(void) {
     static uint8_t order[GAME_MAX_OBJ];
     int n = f.game.n_obj;
     for (int i = 0; i < n; i++) order[i] = (uint8_t)i;
@@ -673,27 +632,10 @@ static void draw_objects(uint32_t frame) {
         }
         order[j + 1] = k;
     }
-    float last_tx = 0, last_ty = 0, last_k = 0;
-    bool have_last = false;
     for (int i = 0; i < n; i++) {
         const game_obj_t *o = &f.game.obj[order[i]];
-        float z = fix2float15(o->z);
-        set_clip(0, 0, SCR_W - 1, crest_before(z));
-        float tx = -1e9f, ty = 0;
-        draw_obj(o, &tx, &ty);
-        if (o->kind == OBJ_LIFT && tx > -1e8f) {
-            float k = half_width(z) / HW_BOT;
-            if (have_last) {
-                clip_from(0);
-                thick(last_tx, last_ty, tx, ty, maxf(1, 2 * k), BLACK);
-                for (int c = 0; c < 2; c++) {      // two chairs per span, moving uphill
-                    float t = fmodf(frame * 0.004f + c * 0.5f + z * 0.01f, 1.0f);
-                    float kk = last_k + (k - last_k) * t;
-                    chair(tx + (last_tx - tx) * t, ty + (last_ty - ty) * t, kk, c ? ORANGE : RED);
-                }
-            }
-            last_tx = tx; last_ty = ty; last_k = k; have_last = true;
-        }
+        set_clip(0, 0, SCR_W - 1, crest_before(fix2float15(o->z)));
+        draw_obj(o);
     }
     clip_from(0);
 }
@@ -880,13 +822,86 @@ static void draw_rider(int bx, float lean, float heading_deg, bool spray, uint32
 }
 
 // ---------------------------------------------------------------------------
-// HUD: white cards floating over the scene
+// Text
+//
+// Our own text drawing on top of the course fonts, so text can sit straight
+// on the scene: transparent background, an optional outline and drop shadow,
+// and 2x scaling for titles. Fonts are the bitmaps in server/lib.
 // ---------------------------------------------------------------------------
-#define MAP_X     548
-#define MAP_Y     12
-#define MAP_W     80
-#define MAP_H     96
-#define TRAIL_N   44            // samples, one every TRAIL_STEP metres
+extern const char bigFont[];            // 8x16, IBM VGA (all 128 codes)
+extern const char TinyFont[];           // 8x8, from space
+extern const char Arial_round_16x24[];  // 16x24, from space
+extern const char Grotesk16x32[];       // 16x32, from space
+
+typedef struct { const char *data; uint8_t w, h, rows, first; } font_t;
+static const font_t F_SMALL = { TinyFont, 8, 8, 8, 32 };
+static const font_t F_TEXT  = { bigFont, 8, 16, 16, 0 };
+static const font_t F_ROUND = { Arial_round_16x24, 16, 24, 24, 32 };
+static const font_t F_BIG   = { Grotesk16x32, 16, 32, 31, 32 };
+
+static inline void put_px(int x, int y, char c) {
+    if (x < clip_x0 || x > clip_x1 || y < clip_y0 || y > clip_y1) return;
+    uint8_t *p = fb + 320 * y + (x >> 1);
+    *p = (x & 1) ? (uint8_t)((*p & 0x0F) | (c << 4)) : (uint8_t)((*p & 0xF0) | c);
+}
+
+// One character: each row's runs of set bits become one span (scaled sc times)
+static void glyph(const font_t *fn, int x, int y, char ch, char col, int sc) {
+    int idx = (unsigned char)ch - fn->first;
+    if (idx < 0 || ch == ' ') return;
+    int bpr = fn->w / 8;
+    const unsigned char *g = (const unsigned char *)fn->data + idx * fn->h * bpr;
+    for (int r = 0; r < fn->rows; r++) {
+        uint32_t bits = 0;
+        for (int b = 0; b < bpr; b++) bits = (bits << 8) | g[r * bpr + b];
+        int n = fn->w, k = 0;
+        while (k < n) {
+            while (k < n && !(bits & (1u << (n - 1 - k)))) k++;
+            int s = k;
+            while (k < n && (bits & (1u << (n - 1 - k)))) k++;
+            if (k > s)
+                for (int dy = 0; dy < sc; dy++)
+                    hspan(y + r * sc + dy, x + s * sc, x + k * sc - 1, col);
+        }
+    }
+}
+
+static int text_w(const font_t *fn, const char *s, int sc) {
+    return (int)strlen(s) * fn->w * sc;
+}
+
+static void text_run(const font_t *fn, int x, int y, const char *s, char col, int sc) {
+    for (; *s; s++, x += fn->w * sc) glyph(fn, x, y, *s, col, sc);
+}
+
+// outline < 0: none. shadow < 0: none.
+static void label(const font_t *fn, int x, int y, const char *s, char col, int outline, int shadow, int sc) {
+    if (shadow >= 0) text_run(fn, x + sc + 1, y + sc + 1, s, (char)shadow, sc);
+    if (outline >= 0) {
+        static const int8_t o[8][2] = { {-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1} };
+        for (int i = 0; i < 8; i++) text_run(fn, x + o[i][0] * sc, y + o[i][1] * sc, s, (char)outline, sc);
+    }
+    text_run(fn, x, y, s, col, sc);
+}
+
+static void label_c(const font_t *fn, int cx, int y, const char *s, char col, int outline, int shadow, int sc) {
+    label(fn, cx - text_w(fn, s, sc) / 2, y, s, col, outline, shadow, sc);
+}
+
+// Card with a soft shadow underneath
+static void card(int x, int y, int w, int h, int r, int tone) {
+    round_rect(x + 2, y + 4, w, h, r, CARD_SHADOW);
+    round_rect(x, y, w, h, r, tone);
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+#define MAP_X     556
+#define MAP_Y     30
+#define MAP_W     70
+#define MAP_H     84
+#define TRAIL_N   38            // samples, one every TRAIL_STEP metres
 #define TRAIL_STEP 0.75f
 static float trail[TRAIL_N];
 static int   trail_n;
@@ -906,12 +921,27 @@ static void trail_update(void) {
     }
 }
 
+// Gate history for the progress pips: 0 = to come, 1 = passed, 2 = missed
+static uint8_t gate_hist[SKI_RUN_GATES];
+static uint16_t hist_total, hist_passed;
+
+static void gates_update(void) {
+    const game_view_t *g = &f.game;
+    if (g->gates_total < hist_total) { memset(gate_hist, 0, sizeof gate_hist); hist_total = hist_passed = 0; }
+    while (hist_total < g->gates_total && hist_total < SKI_RUN_GATES) {
+        bool passed = g->gates_passed > hist_passed;
+        gate_hist[hist_total++] = passed ? 1 : 2;
+        if (passed) hist_passed++;
+    }
+}
+
 static void draw_map(void) {
-    round_rect(MAP_X - 6, MAP_Y - 6, MAP_W + 12, MAP_H + 12, 10, CARD);
+    card(MAP_X - 8, MAP_Y - 20, MAP_W + 16, MAP_H + 28, 10, CARD);
+    label(&F_SMALL, MAP_X, MAP_Y - 13, "TRAIL", INK_SOFT, -1, -1, 1);
     rect(MAP_X, MAP_Y, MAP_W, MAP_H, MIX(WHITE, LIGHT_PINK, 2));
     int mx = MAP_X + MAP_W / 2, half = MAP_W / 2 - 6;
-    rect(MAP_X + 5, MAP_Y, 2, MAP_H, SNOW_SHADE2);                // run edges
-    rect(MAP_X + MAP_W - 7, MAP_Y, 2, MAP_H, SNOW_SHADE2);
+    rect(MAP_X + 4, MAP_Y, 2, MAP_H, SNOW_SHADE2);                // run edges
+    rect(MAP_X + MAP_W - 6, MAP_Y, 2, MAP_H, SNOW_SHADE2);
     int ry = MAP_Y + MAP_H - 12;
     for (int i = 1; i < trail_n; i++) {
         int y0 = ry - (i - 1) * 2, y1 = ry - i * 2;
@@ -923,84 +953,114 @@ static void draw_map(void) {
     tri(rx, ry - 7, rx - 5, ry + 5, rx + 5, ry + 5, RED);            // you are here
 }
 
-static void draw_hud(void) {
+static void draw_hud(uint32_t frame) {
     clip_from(0);
     const game_view_t *g = &f.game;
-    char line[64];
+    char line[48];
 
-    // top centre: time and score
+    // top centre: one card with time | score, gate pips underneath
+    int cx0 = 214, cw = 212;
+    card(cx0, 10, cw, 58, 14, CARD);
+    rect(320, 20, 1, 38, CARD_LINE);
+    label_c(&F_SMALL, 267, 18, "TIME", INK_SOFT, -1, -1, 1);
     snprintf(line, sizeof line, "%lu:%04.1f", (unsigned long)(g->run_ms / 60000),
              (double)((g->run_ms % 60000) / 1000.0f));
-    round_rect(258, 10, 124, 30, 14, CARD);
-    text(320 - (int)strlen(line) * 4, 17, line, INK, CARD);
+    label_c(&F_ROUND, 267, 32, line, INK, -1, -1, 1);
+    label_c(&F_SMALL, 373, 18, "SCORE", INK_SOFT, -1, -1, 1);
     snprintf(line, sizeof line, "%ld", (long)g->score);
-    round_rect(282, 46, 76, 40, 18, CARD);
-    big_text(320 - (int)strlen(line) * 8, 50, line, INK, CARD);
+    label_c(&F_ROUND, 373, 32, line, INK, -1, -1, 1);
 
-    // under the score: gate result, or the gate count
-    bool ev = g->state == GS_RUN && g->last_event && g->run_ms - g->last_event_ms < 1200 &&
-              (g->last_event == GAME_EV_GATE || g->last_event == GAME_EV_MISS ||
-               g->last_event == GAME_EV_CRASH);
-    if (ev) {
-        bool ok = g->last_event == GAME_EV_GATE;
-        snprintf(line, sizeof line, ok ? "+10  NICE GATE!" :
-                 (g->last_event == GAME_EV_CRASH ? "OUCH! CRASHED  -10" : "MISSED  -5"));
-        int w = (int)strlen(line) * 8 + 32;
-        round_rect(320 - w / 2, 92, w, 28, 13, ok ? GREEN : RED);
-        text(320 - (int)strlen(line) * 4, 98, line, ok ? INK : WHITE, ok ? GREEN : RED);
-    } else if (g->state == GS_RUN) {
-        snprintf(line, sizeof line, "GATE %u / %u", g->gates_passed + g->gates_missed, SKI_RUN_GATES);
-        int w = (int)strlen(line) * 8 + 32;
-        round_rect(320 - w / 2, 92, w, 28, 13, CARD);
-        text(320 - (int)strlen(line) * 4, 98, line, INK, CARD);
+    int pip_w = 8, gap = 2, total = SKI_RUN_GATES * (pip_w + gap) - gap;
+    int px0 = 320 - total / 2;
+    for (int i = 0; i < SKI_RUN_GATES; i++) {
+        int t = gate_hist[i] == 1 ? MED_GREEN : gate_hist[i] == 2 ? RED :
+                (g->state == GS_RUN && i == g->gates_total ? ORANGE : CARD_SHADOW);
+        round_rect(px0 + i * (pip_w + gap), 74, pip_w, 6, 2, t);
     }
 
-    // top left: link status
+    // toast under the pips: gate passed, missed, or crash
+    bool ev = g->state == GS_RUN && g->last_event && g->run_ms - g->last_event_ms < 1200;
+    if (ev && (g->last_event == GAME_EV_GATE || g->last_event == GAME_EV_MISS ||
+               g->last_event == GAME_EV_CRASH)) {
+        const char *msg = g->last_event == GAME_EV_GATE ? "NICE GATE  +10" :
+                          g->last_event == GAME_EV_CRASH ? "CRASH!  -10" : "MISSED  -5";
+        int col = g->last_event == GAME_EV_GATE ? MED_GREEN : RED;
+        int w = text_w(&F_SMALL, msg, 1) + 24;                      // small pill under the pips
+        card(320 - w / 2, 88, w, 20, 10, col);
+        label_c(&F_SMALL, 320, 94, msg, WHITE, -1, -1, 1);
+    }
+
+    // top left: link status chip
     bool live = f.live && !f.keyboard;
     const char *st = f.weave ? "AUTO-WEAVE" : (live ? "BOARD LIVE" :
-                     (f.ever ? (f.live ? "KEYS" : "BOARD LOST") : "NO BOARD"));
-    int w = (int)strlen(st) * 8 + 40;
-    round_rect(12, 12, w, 28, 13, CARD);
-    disc(30, 25, 5, live ? MED_GREEN : RED);
-    text(42, 18, st, INK, CARD);
+                     (f.ever ? (f.live ? "KEYBOARD" : "BOARD LOST") : "NO BOARD"));
+    int w = text_w(&F_SMALL, st, 1) + 36;
+    card(12, 12, w, 24, 12, CARD);
+    bool blink = !live && ((frame / 15) & 1);
+    disc(27, 24, 5, live ? MED_GREEN : (blink ? CARD_SHADOW : RED));
+    label(&F_SMALL, 38, 20, st, INK, -1, -1, 1);
 
-    // bottom left: speed card with the steering meter
-    round_rect(12, 398, 132, 70, 14, CARD);
+    // bottom left: speed card with the steer meter
+    card(12, 376, 140, 92, 14, CARD);
+    label(&F_SMALL, 26, 386, "SPEED", INK_SOFT, -1, -1, 1);
     snprintf(line, sizeof line, "%d", (int)(fix2float15(g->speed) * 3.6f));
-    big_text(26, 406, line, INK, CARD);
-    text(26 + (int)strlen(line) * 16 + 4, 420, "km/h", INK, CARD);
-    int bx = 24, bw = 108, byy = 446;
-    rect(bx, byy, bw, 8, MIX(WHITE, BLUE, 2));
-    rect(bx + bw / 2, byy - 2, 2, 12, INK);
-    int nx = bx + bw / 2 + (int)(fix2float15(g->steer) * (bw / 2 - 4));
-    disc(nx, byy + 4, 6, ORANGE);
+    label(&F_ROUND, 24, 398, line, INK, -1, -1, 2);
+    label(&F_SMALL, 30 + text_w(&F_ROUND, line, 2), 432, "KM/H", INK_SOFT, -1, -1, 1);
+    int bx = 26, bw = 112, byy = 452;
+    round_rect(bx - 1, byy - 1, bw + 2, 10, 4, INK);
+    round_rect(bx, byy, bw, 8, 4, MIX(WHITE, LIGHT_PINK, 2));
+    rect(bx + bw / 2, byy - 3, 2, 14, INK);
+    int nx = bx + bw / 2 + (int)(fix2float15(g->steer) * (bw / 2 - 5));
+    disc(nx, byy + 4, 6, INK);
+    disc(nx, byy + 4, 4, ORANGE);
 
     // top right: trail map
     draw_map();
 }
 
-static void draw_overlay(void) {
+static void draw_overlay(uint32_t frame) {
     clip_from(0);
     const game_view_t *g = &f.game;
-    char line[64];
+    char line[48];
     if (g->state == GS_MENU) {
-        round_rect(164, 150, 312, 140, 20, CARD);
-        big_text(272, 162, "SKISIM", INK, CARD);
-        text(224, 202, "Stand level on the board", INK, CARD);
-        text(184, 222, "Ride through the gates, dodge rocks", INK, CARD);
-        text(208, 244, "Lean RIGHT and hold to start", RED, CARD);
-        text(192, 264, "(or type g in the serial monitor)", BLUE, CARD);
+        label_c(&F_BIG, 320, 104, "SKISIM", WHITE, INK, CARD_SHADOW, 2);
+        card(186, 180, 268, 112, 16, CARD);
+        label(&F_TEXT, 206, 192, "1  Stand level on the board", INK, -1, -1, 1);
+        label(&F_TEXT, 206, 214, "2  Ride through the gates", INK, -1, -1, 1);
+        label(&F_TEXT, 206, 236, "3  Dodge rocks and snowmen", INK, -1, -1, 1);
+        rect(206, 260, 228, 1, CARD_LINE);
+        label_c(&F_SMALL, 320, 270, "or type g in the serial monitor", INK_SOFT, -1, -1, 1);
+        if ((frame / 20) & 1) {
+            int w = text_w(&F_ROUND, "LEAN RIGHT TO START", 1) + 36;
+            card(320 - w / 2, 302, w, 34, 16, RED);
+            label_c(&F_ROUND, 320, 307, "LEAN RIGHT TO START", WHITE, -1, -1, 1);
+        }
     } else if (g->state == GS_RESULT) {
-        round_rect(150, 150, 340, 140, 20, CARD);
-        big_text(224, 162, "RUN COMPLETE", INK, CARD);
-        snprintf(line, sizeof line, "Score %ld    Best %ld", (long)g->score, (long)g->best);
-        text(320 - (int)strlen(line) * 4, 206, line, INK, CARD);
-        snprintf(line, sizeof line, "Gates %u of %u", g->gates_passed, SKI_RUN_GATES);
-        text(320 - (int)strlen(line) * 4, 228, line, INK, CARD);
+        card(170, 130, 300, 240, 18, CARD);
+        label_c(&F_SMALL, 320, 146, "RUN COMPLETE", INK_SOFT, -1, -1, 1);
+        snprintf(line, sizeof line, "%ld", (long)g->score);
+        label_c(&F_BIG, 320, 162, line, INK, -1, -1, 2);
+        if (g->score > 0 && g->score >= g->best && ((frame / 15) & 1)) {
+            card(392, 166, 64, 22, 10, ORANGE);
+            label_c(&F_SMALL, 424, 173, "BEST!", WHITE, -1, -1, 1);
+        }
+        rect(194, 236, 252, 1, CARD_LINE);
+        static const char *names[4] = { "Gates", "Crashes", "Time", "Best" };
+        char vals[4][20];
+        snprintf(vals[0], sizeof vals[0], "%u / %u", g->gates_passed, SKI_RUN_GATES);
+        snprintf(vals[1], sizeof vals[1], "%u", g->crashes);
+        snprintf(vals[2], sizeof vals[2], "%lu.%lu s", (unsigned long)(g->run_ms / 1000),
+                 (unsigned long)(g->run_ms / 100 % 10));
+        snprintf(vals[3], sizeof vals[3], "%ld", (long)g->best);
+        for (int i = 0; i < 4; i++) {
+            label(&F_TEXT, 200, 246 + i * 22, names[i], INK_SOFT, -1, -1, 1);
+            label(&F_TEXT, 440 - text_w(&F_TEXT, vals[i], 1), 246 + i * 22, vals[i], INK, -1, -1, 1);
+        }
         int left = SKI_RESULT_SECONDS - (int)(g->state_ms / 1000);
         if (left < 0) left = 0;
-        snprintf(line, sizeof line, "Back to the start in %d s", left);
-        text(320 - (int)strlen(line) * 4, 256, line, BLUE, CARD);
+        snprintf(line, sizeof line, "Next run in %d", left);
+        rect(194, 336, 252, 1, CARD_LINE);
+        label_c(&F_SMALL, 320, 348, line, INK_SOFT, -1, -1, 1);
     }
 }
 
@@ -1028,16 +1088,17 @@ static void render_one_frame(uint32_t frame) {
     camera_update();
     carve_update();
     trail_update();
+    gates_update();
 
     draw_sky();
     draw_scenery();
     draw_snow();
-    draw_objects(frame);
+    draw_objects();
     clip_from(0);
     draw_rider(rider_x(), lean_f, fix2float15(g->heading), spray, frame);
     draw_snowfall(frame);
-    draw_hud();
-    draw_overlay();
+    draw_hud(frame);
+    draw_overlay(frame);
 }
 
 static void wait_for_back_buffer(void) {
