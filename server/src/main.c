@@ -50,6 +50,7 @@ static void play_events(uint32_t ev) {
     if (ev & GAME_EV_MISS)  audio_play(SFX_MISS);
     if (ev & GAME_EV_GATE)  audio_play(SFX_GATE);
     if (ev & GAME_EV_EDGE)  audio_play(SFX_EDGE);
+    if (ev & GAME_EV_CRASH) audio_play(SFX_MISS);
 }
 
 static void report_unit(uint8_t unit_id, sensor_stats_t *prev) {

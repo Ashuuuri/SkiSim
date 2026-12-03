@@ -26,6 +26,8 @@
 #define POLE_SPACING     int2fix15(6)
 #define TREE_SPACING     int2fix15(8)
 #define DOT_SPACING      float2fix15(2.5f)
+#define LIFT_SPACING     int2fix15(22)
+#define LIFT_X           float2fix15(2.3f)    // chairlift towers, right of the run
 
 // Physics
 #define SLOPE_DEG        25.0f                // a steep red/black run
@@ -55,10 +57,16 @@
 
 #define SCORE_GATE       10
 #define SCORE_MISS       5
+#define SCORE_CRASH      10
+
+// Obstacles: one between each pair of gates, off the line from gate to gate
+#define ROCK_HALF        float2fix15(0.11f)   // half-width of a rock, in run half-widths
+#define RIDER_HALF       float2fix15(0.05f)   // half-width of the rider's board footprint
+#define CRASH_MS         GAME_CRASH_MS        // time down after a crash
 
 static game_view_t g;
 static uint32_t rng;
-static fix15 next_gate, next_pole, next_tree, next_dot;  // metres until the next spawn
+static fix15 next_gate, next_pole, next_tree, next_dot, next_lift;  // metres until the next spawn
 static uint16_t gates_spawned;
 static fix15 last_gate_x;
 static uint32_t lean_ms;
@@ -117,6 +125,16 @@ static void spawn_gate(fix15 z) {
     fix15 half = GATE_HALF_START - (fix15)gates_spawned * GATE_HALF_STEP;
     if (half < GATE_HALF_MIN) half = GATE_HALF_MIN;
     add_obj(OBJ_GATE, (uint8_t)(gates_spawned & 1), x, z, half);
+    // an obstacle half way back to the previous gate, to one side of the
+    // straight line between the two gates, so there is always a way round
+    if (gates_spawned > 0) {
+        fix15 mid = (x + last_gate_x) >> 1;
+        fix15 off = float2fix15(0.30f) + multfix15(rand_unit() + int2fix15(1), float2fix15(0.12f));
+        fix15 rx = (rand32() & 1) ? mid + off : mid - off;
+        if (rx > float2fix15(0.85f) || rx < -float2fix15(0.85f)) rx = (rx > 0) ? mid - off : mid + off;
+        rx = clampf15(rx, -float2fix15(0.85f), float2fix15(0.85f));
+        add_obj(OBJ_ROCK, (uint8_t)((rand32() % 3u) == 0), rx, z - (GATE_SPACING >> 1), ROCK_HALF);
+    }
     last_gate_x = x;
     gates_spawned++;
 }
@@ -135,6 +153,9 @@ static void spawn_scenery(fix15 z, uint8_t kind) {
     }
     case OBJ_DOT:
         add_obj(OBJ_DOT, (uint8_t)(rand32() & 1), rand_unit(), z, 0);
+        break;
+    case OBJ_LIFT:
+        add_obj(OBJ_LIFT, 0, LIFT_X, z, 0);
         break;
     }
 }
@@ -166,6 +187,18 @@ static uint32_t scroll(fix15 d, bool gates_on) {
             }
             g.last_event_ms = g.run_ms;
         }
+        if (o.kind == OBJ_ROCK && z_before > 0 && o.z <= 0 && g.state == GS_RUN &&
+            absfix15(o.x - g.skier_x) < o.half_w + RIDER_HALF) {
+            g.crashes++;
+            g.score -= SCORE_CRASH;
+            if (g.score < 0) g.score = 0;
+            g.crash_ms = CRASH_MS;
+            g.crash_side = (g.skier_x < o.x) ? -1 : 1;
+            g.last_event = GAME_EV_CRASH;
+            g.last_event_ms = g.run_ms;
+            ev |= GAME_EV_CRASH;
+            continue;                           // knocked aside: gone
+        }
         if (o.z > Z_GONE) g.obj[keep++] = o;
     }
     g.n_obj = (uint8_t)keep;
@@ -177,6 +210,8 @@ static uint32_t scroll(fix15 d, bool gates_on) {
     while (next_tree <= 0) { spawn_scenery(Z_FAR + next_tree, OBJ_TREE); next_tree += TREE_SPACING; }
     next_dot -= d;
     while (next_dot <= 0)  { spawn_scenery(Z_FAR + next_dot, OBJ_DOT);  next_dot += DOT_SPACING; }
+    next_lift -= d;
+    while (next_lift <= 0) { spawn_scenery(Z_FAR + next_lift, OBJ_LIFT); next_lift += LIFT_SPACING; }
     if (gates_on) {
         next_gate -= d;
         while (next_gate <= 0) {
@@ -190,7 +225,7 @@ static uint32_t scroll(fix15 d, bool gates_on) {
 // Empty slope with scenery from the skier to the horizon (no gates)
 static void reset_scene(void) {
     g.n_obj = 0;
-    next_pole = next_tree = next_dot = 0;
+    next_pole = next_tree = next_dot = next_lift = 0;
     next_gate = GATE_SPACING;
     // scroll a full screen of scenery into view, in small steps
     for (int i = 0; i < 60; i++) scroll(int2fix15(1), false);
@@ -201,10 +236,11 @@ static void enter_menu(void) {
     g.state_ms = 0;
     g.speed = 0;
     lean_ms = 0;
-    // drop leftover gates, keep the scenery
+    g.crash_ms = 0;
+    // drop leftover gates and obstacles, keep the scenery
     int keep = 0;
     for (int i = 0; i < g.n_obj; i++) {
-        if (g.obj[i].kind != OBJ_GATE) g.obj[keep++] = g.obj[i];
+        if (g.obj[i].kind != OBJ_GATE && g.obj[i].kind != OBJ_ROCK) g.obj[keep++] = g.obj[i];
     }
     g.n_obj = (uint8_t)keep;
 }
@@ -215,6 +251,8 @@ static void start_run(void) {
     g.run_ms = 0;
     g.score = 0;
     g.gates_passed = g.gates_missed = g.gates_total = 0;
+    g.crashes = 0;
+    g.crash_ms = 0;
     g.last_event = 0;
     g.skier_x = 0;
     g.speed = 0;                        // start at rest ...
@@ -265,6 +303,18 @@ uint32_t game_update(fix15 steer, bool start, uint32_t dt_ms) {
 
     case GS_RUN: {
         g.run_ms += dt_ms;
+
+        // --- down after a crash: no motion; then up again facing downhill --
+        if (g.crash_ms > 0) {
+            g.speed = 0;
+            heading_rate = 0;
+            g.crash_ms = g.crash_ms > dt_ms ? g.crash_ms - dt_ms : 0;
+            if (g.crash_ms == 0) {
+                g.heading = int2fix15(20 * g.crash_side);   // get up pointing roughly downhill
+                g.course = g.heading;
+            }
+            break;
+        }
 
         // --- turning: the edge sets a turn rate that grows with speed ---------
         fix15 omega = divfix(multfix15(multfix15(steer, g.speed + V_PIVOT), RAD2DEG), TURN_RADIUS);

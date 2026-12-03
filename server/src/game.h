@@ -27,16 +27,18 @@ typedef enum {
     OBJ_TREE,       // scenery beside the slope
     OBJ_POLE,       // orange marker on the slope edge
     OBJ_DOT,        // snow texture that streams past to show speed
+    OBJ_ROCK,       // obstacle on the run: hit it and you crash (variant 1 = snowman)
+    OBJ_LIFT,       // chairlift tower beside the run (scenery)
 } obj_kind_t;
 
-#define GAME_MAX_OBJ 64
+#define GAME_MAX_OBJ 96      // about 65 in view at once: poles, trees, dots, gates, rocks, lift towers
 
 typedef struct {
     uint8_t kind;     // obj_kind_t
     uint8_t variant;  // gates: 0 = red, 1 = blue; trees/dots: size or shade
     fix15   x;        // across the slope
     fix15   z;        // metres ahead
-    fix15   half_w;   // gates: half the gap between the flags
+    fix15   half_w;   // gates: half the gap between the flags; rocks: half their width
 } game_obj_t;
 
 // Events from one game_update() call (bit mask)
@@ -45,6 +47,9 @@ typedef struct {
 #define GAME_EV_MISS    (1u << 2)   // missed a gate
 #define GAME_EV_END     (1u << 3)   // run finished
 #define GAME_EV_EDGE    (1u << 4)   // skier hit the slope edge
+#define GAME_EV_CRASH   (1u << 5)   // skier hit an obstacle
+
+#define GAME_CRASH_MS   1500        // time down after hitting an obstacle
 
 typedef struct {
     game_state_t state;
@@ -64,8 +69,11 @@ typedef struct {
     uint16_t gates_total;   // gates reached so far this run
     uint32_t run_ms;        // time since the run started
     uint32_t state_ms;      // time in the current state
-    uint8_t  last_event;    // GAME_EV_GATE or GAME_EV_MISS, for the HUD
+    uint8_t  last_event;    // GAME_EV_GATE, GAME_EV_MISS or GAME_EV_CRASH, for the HUD
     uint32_t last_event_ms; // run_ms when it happened
+    uint32_t crash_ms;      // > 0 while down after hitting an obstacle (counts down)
+    int8_t   crash_side;    // which way the rider fell: -1 left, +1 right
+    uint16_t crashes;       // obstacles hit this run
     uint8_t  n_obj;
     game_obj_t obj[GAME_MAX_OBJ];
 } game_view_t;
