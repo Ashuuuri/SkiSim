@@ -26,8 +26,6 @@
 #define POLE_SPACING     int2fix15(6)
 #define TREE_SPACING     int2fix15(8)
 #define DOT_SPACING      float2fix15(2.5f)
-#define LIFT_SPACING     int2fix15(22)
-#define LIFT_X           float2fix15(2.3f)    // chairlift towers, right of the run
 
 // Physics
 #define SLOPE_DEG        25.0f                // a steep red/black run
@@ -38,7 +36,8 @@
 #define TURN_RADIUS      float2fix15(7.0f)    // metres, at full edge
 #define V_PIVOT          float2fix15(2.5f)    // lets the board pivot from a standstill
 #define RATE_SMOOTH      float2fix15(0.15f)   // how quickly the turn rate follows the edge
-#define HEADING_START    (-int2fix15(90))     // at rest, board across the slope (nose left)
+#define HEADING_START    (-int2fix15(90))     // in the menu: board across the slope (nose left)
+#define HEADING_RUN      (-int2fix15(15))     // a run starts nose almost downhill, so it gets going
 #define HEADING_MAX      int2fix15(110)       // a little past across = brake uphill
 #define RAD2DEG          float2fix15(57.2958f)
 #define GRIP_FLAT        float2fix15(1.5f)    // 1/s: how fast travel follows the nose on a flat board (skid)
@@ -66,7 +65,7 @@
 
 static game_view_t g;
 static uint32_t rng;
-static fix15 next_gate, next_pole, next_tree, next_dot, next_lift;  // metres until the next spawn
+static fix15 next_gate, next_pole, next_tree, next_dot;  // metres until the next spawn
 static uint16_t gates_spawned;
 static fix15 last_gate_x;
 static uint32_t lean_ms;
@@ -154,9 +153,6 @@ static void spawn_scenery(fix15 z, uint8_t kind) {
     case OBJ_DOT:
         add_obj(OBJ_DOT, (uint8_t)(rand32() & 1), rand_unit(), z, 0);
         break;
-    case OBJ_LIFT:
-        add_obj(OBJ_LIFT, 0, LIFT_X, z, 0);
-        break;
     }
 }
 
@@ -210,8 +206,6 @@ static uint32_t scroll(fix15 d, bool gates_on) {
     while (next_tree <= 0) { spawn_scenery(Z_FAR + next_tree, OBJ_TREE); next_tree += TREE_SPACING; }
     next_dot -= d;
     while (next_dot <= 0)  { spawn_scenery(Z_FAR + next_dot, OBJ_DOT);  next_dot += DOT_SPACING; }
-    next_lift -= d;
-    while (next_lift <= 0) { spawn_scenery(Z_FAR + next_lift, OBJ_LIFT); next_lift += LIFT_SPACING; }
     if (gates_on) {
         next_gate -= d;
         while (next_gate <= 0) {
@@ -225,7 +219,7 @@ static uint32_t scroll(fix15 d, bool gates_on) {
 // Empty slope with scenery from the skier to the horizon (no gates)
 static void reset_scene(void) {
     g.n_obj = 0;
-    next_pole = next_tree = next_dot = next_lift = 0;
+    next_pole = next_tree = next_dot = 0;
     next_gate = GATE_SPACING;
     // scroll a full screen of scenery into view, in small steps
     for (int i = 0; i < 60; i++) scroll(int2fix15(1), false);
@@ -256,8 +250,8 @@ static void start_run(void) {
     g.last_event = 0;
     g.skier_x = 0;
     g.speed = 0;                        // start at rest ...
-    g.heading = HEADING_START;          // ... with the board across the slope
-    g.course = HEADING_START;
+    g.heading = HEADING_RUN;            // ... pointing almost downhill, so gravity
+    g.course = HEADING_RUN;             //     gets the board moving without steering
     g.dist = 0;
     heading_rate = 0;
     gates_spawned = 0;

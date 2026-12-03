@@ -6,7 +6,9 @@
 // World units: x is across the run (-1 = left edge, +1 = right edge),
 // z is metres downhill of the rider (0 = at the rider's board).
 //
-// Physics (Ray's spec): the board starts at rest, across the slope. Gravity
+// Physics (Ray's spec): the board starts at rest. In the menu it stands across
+// the slope; a run starts with the nose almost downhill (15 deg left), so the
+// rider moves off at once instead of first holding a lean for seconds. Gravity
 // pulls along the board in proportion to cos(heading), so pointing downhill
 // accelerates hardest and pointing across the slope hardly at all. Snow
 // friction, air drag and edge drag slow it down; speed carries through turns.
@@ -28,10 +30,9 @@ typedef enum {
     OBJ_POLE,       // orange marker on the slope edge
     OBJ_DOT,        // snow texture that streams past to show speed
     OBJ_ROCK,       // obstacle on the run: hit it and you crash (variant 1 = snowman)
-    OBJ_LIFT,       // chairlift tower beside the run (scenery)
 } obj_kind_t;
 
-#define GAME_MAX_OBJ 96      // about 65 in view at once: poles, trees, dots, gates, rocks, lift towers
+#define GAME_MAX_OBJ 96      // about 60 in view at once: poles, trees, dots, gates, rocks
 
 typedef struct {
     uint8_t kind;     // obj_kind_t

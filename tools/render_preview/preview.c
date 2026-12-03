@@ -16,6 +16,8 @@ int start_flag;
 // Text routines, same as the course VGA driver (vga16_graphics_v3.c)
 #include "font_rom_237_brl4.h"
 #include "font_Grotesk16x32.h"
+#include "font_Arial_round_16x24.h"
+#include "font_Tiny8.h"
 int drawTextVGA437(short x, short y, char *str, char color, char bgcolor) {
     int n = 0;
     char *d = current_draw_buffer + ((640 * y + x) >> 1);
@@ -113,7 +115,7 @@ int main(int argc, char **argv) {
     // scripted rider: menu, start, then S-turns
     struct { float t; const char *name; } shots[] = {
         { 0.5f, "1_menu" }, { 4.0f, "2_run_early" }, { 8.0f, "3_run_turn" }, { 12.0f, "4_run_fast" },
-        { 16.0f, "5_run" }, { 20.0f, "6_run" }, { 24.0f, "7_run" },
+        { 16.0f, "5_run" }, { 20.0f, "6_run" }, { 24.0f, "7_run" }, { 600.0f, "never" },
     };
     unsigned next = 0;
     uint32_t frame = 0;
@@ -152,6 +154,11 @@ int main(int argc, char **argv) {
         render_publish(&fr);
         render_one_frame(frame++);
         if (t >= shots[next].t) save(buf, dir, shots[next++].name);
+        static bool result_seen = false;
+        if (!result_seen && game_view()->state == GS_RESULT && game_view()->state_ms > 500) {
+            result_seen = true; save(buf, dir, "9_result");
+            next = sizeof shots / sizeof shots[0];      // done
+        }
         static uint32_t crash_seen = 0;
         if (game_view()->crash_ms > 0 && game_view()->crash_ms < 1200 && crash_seen < 1) {
             crash_seen++; save(buf, dir, "8_crash");
