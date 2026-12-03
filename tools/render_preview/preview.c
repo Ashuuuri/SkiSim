@@ -118,6 +118,7 @@ int main(int argc, char **argv) {
         { 16.0f, "5_run" }, { 20.0f, "6_run" }, { 24.0f, "7_run" }, { 600.0f, "never" },
     };
     unsigned next = 0;
+    int waited_ms = 0;
     uint32_t frame = 0;
     for (int ms = 0; next < sizeof shots / sizeof shots[0]; ms += SKI_GAME_TICK_MS) {
         float t = ms / 1000.0f;
@@ -143,6 +144,11 @@ int main(int argc, char **argv) {
             }
         }
         game_update(float2fix15(steer), t >= 1.0f && t < 1.05f, SKI_GAME_TICK_MS);
+        // no body unit here: pretend the squat is done 1.5 s after a crash
+        if (game_view()->waiting_body) {
+            waited_ms += SKI_GAME_TICK_MS;
+            if (waited_ms >= 1500) { game_body_completed(); waited_ms = 0; }
+        }
         preview_now_us = (uint64_t)ms * 1000;
 
         render_frame_t fr;
@@ -151,9 +157,19 @@ int main(int argc, char **argv) {
         fr.live = fr.ever = true;
         fr.angle = float2fix15(steer * 10.0f);
         fr.pkt_per_s = 100;
+        if (game_view()->waiting_body) {        // a pretend squat: 50 cm down, then back up
+            float u = waited_ms / 1500.0f;
+            fr.body_live = true;
+            fr.body_h = -0.5f * sinf(3.14159f * u);
+            fr.body_down = u > 0.5f;
+            fr.body_low = fr.body_down ? -0.5f : 0;
+        }
         render_publish(&fr);
         render_one_frame(frame++);
         if (t >= shots[next].t) save(buf, dir, shots[next++].name);
+        static int squat_shots = 0;
+        if (game_view()->waiting_body && (waited_ms == 400 || waited_ms == 1104) && squat_shots < 2)
+            save(buf, dir, squat_shots++ ? "11_squat_up" : "10_squat_down");
         static bool result_seen = false;
         if (!result_seen && game_view()->state == GS_RESULT && game_view()->state_ms > 500) {
             result_seen = true; save(buf, dir, "9_result");

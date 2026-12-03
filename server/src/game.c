@@ -58,10 +58,14 @@
 #define SCORE_MISS       5
 #define SCORE_CRASH      10
 
-// Obstacles: one between each pair of gates, off the line from gate to gate
+// Obstacles: OBSTACLES_PER_GAP between each pair of gates, off the line from gate to gate
 #define ROCK_HALF        float2fix15(0.11f)   // half-width of a rock, in run half-widths
 #define RIDER_HALF       float2fix15(0.05f)   // half-width of the rider's board footprint
 #define CRASH_MS         GAME_CRASH_MS        // time down after a crash
+#define OBSTACLES_PER_GAP 3                   // between each pair of gates
+#define OBST_OFF_MIN     float2fix15(0.28f)   // sideways distance from the gate-to-gate line ...
+#define OBST_OFF_SPREAD  float2fix15(0.12f)   // ... plus up to twice this, at random
+#define OBST_X_MAX       float2fix15(0.88f)   // keep obstacles on the run
 
 static game_view_t g;
 static uint32_t rng;
@@ -124,15 +128,20 @@ static void spawn_gate(fix15 z) {
     fix15 half = GATE_HALF_START - (fix15)gates_spawned * GATE_HALF_STEP;
     if (half < GATE_HALF_MIN) half = GATE_HALF_MIN;
     add_obj(OBJ_GATE, (uint8_t)(gates_spawned & 1), x, z, half);
-    // an obstacle half way back to the previous gate, to one side of the
-    // straight line between the two gates, so there is always a way round
+    // obstacles on the way from the previous gate to this one, each to one
+    // side of the straight line between the two gates, so there is always a
+    // clear way through
     if (gates_spawned > 0) {
-        fix15 mid = (x + last_gate_x) >> 1;
-        fix15 off = float2fix15(0.30f) + multfix15(rand_unit() + int2fix15(1), float2fix15(0.12f));
-        fix15 rx = (rand32() & 1) ? mid + off : mid - off;
-        if (rx > float2fix15(0.85f) || rx < -float2fix15(0.85f)) rx = (rx > 0) ? mid - off : mid + off;
-        rx = clampf15(rx, -float2fix15(0.85f), float2fix15(0.85f));
-        add_obj(OBJ_ROCK, (uint8_t)((rand32() % 3u) == 0), rx, z - (GATE_SPACING >> 1), ROCK_HALF);
+        for (int i = 1; i <= OBSTACLES_PER_GAP; i++) {
+            fix15 t = (fix15)((int2fix15(1) * i) / (OBSTACLES_PER_GAP + 1));      // 0..1 along the gap
+            fix15 line = last_gate_x + multfix15(x - last_gate_x, t);
+            fix15 off = OBST_OFF_MIN + multfix15(rand_unit() + int2fix15(1), OBST_OFF_SPREAD);
+            fix15 rx = (rand32() & 1) ? line + off : line - off;
+            if (rx > OBST_X_MAX || rx < -OBST_X_MAX) rx = (rx > line) ? line - off : line + off;
+            rx = clampf15(rx, -OBST_X_MAX, OBST_X_MAX);
+            add_obj(OBJ_ROCK, (uint8_t)((rand32() % 3u) == 0), rx,
+                    z - GATE_SPACING + multfix15(GATE_SPACING, t), ROCK_HALF);
+        }
     }
     last_gate_x = x;
     gates_spawned++;
